@@ -54,9 +54,9 @@ Names: `<slug>` is a short kebab-case name of the feature, `<base>` the default 
 - the **Reviewer** (`reviewer` brief, Codex, its own agent window): the goal, the plan, review against `origin/<base>`;
 - the **UI tester** (`ui_tester` brief, Terra), only if there were UI tasks: the goal and the screens touched.
 
-Their first line is the verdict: `REVIEW: PASS` / `REVIEW: CHANGES`, `UI TEST: PASS` / `UI TEST: SERIOUS`.
+Their first line is the verdict: `REVIEW: PASS` / `REVIEW: CHANGES`, `VERDICT: PASS` / `VERDICT: SERIOUS` / `VERDICT: INCOMPLETE` (the UI tester's line comes from its report script).
 
-**3.8 Fix loop.** If either is not a pass: create (or reuse) a **Fixer** (Codex, `developer` brief) in the feature workspace with every serious finding verbatim: "fix each at its root cause, then commit". Then run 3.7 again (send the same Reviewer and UI tester a follow-up). **At most 2 fix rounds.** After that, stop and ask the user: what keeps failing, and what you would do.
+**3.8 Fix loop.** UI `VERDICT: INCOMPLETE` does not go to the fixer: tell the user what could not be tested and why (usually a missing permission), and ask whether to grant it and re-test, or accept and ship. If the review is `CHANGES` or the UI test is `SERIOUS`: create (or reuse) a **Fixer** (Codex, `developer` brief) in the feature workspace with every serious finding verbatim: "fix each at its root cause, then commit". Then run 3.7 again (send the same Reviewer and UI tester a follow-up). **At most 2 fix rounds.** After that, stop and ask the user: what keeps failing, and what you would do.
 
 **3.9 Ship.** Section 4.
 
