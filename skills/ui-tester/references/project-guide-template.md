@@ -52,4 +52,5 @@
 
 ## Report folder
 
-<!-- Optional: a folder in the project where a copy of each report goes, e.g. docs/ui-reports/. -->
+<!-- Optional: an external folder where the tester can copy each report, e.g.
+     ~/shared-ui-reports/. The lead handles copies into the Git repository. -->

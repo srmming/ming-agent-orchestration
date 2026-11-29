@@ -3,7 +3,21 @@
 set -euo pipefail
 export LC_ALL=C
 
-level=3
+json_path=
+if [[ $# -gt 0 ]]; then
+  if [[ $# -ne 2 || "$1" != --json || -z "$2" ]]; then
+    printf 'Usage: %s [--json <file>]\n' "$0" >&2
+    exit 2
+  fi
+  json_path=$2
+fi
+
+macos_level=3
+ios_level=3
+web_level=3
+macos_missing=()
+ios_missing=()
+web_missing=()
 missing=
 checks=()
 
@@ -12,8 +26,14 @@ ok() {
 }
 
 unavailable() {
-  missing="${missing:+$missing, }$1"
-  checks+=("MISSING - $1: $2")
+  local item="$2${4:+ ($4)}"
+  case "$1" in
+    macos) macos_missing+=("$item") ;;
+    ios) ios_missing+=("$item") ;;
+    web) web_missing+=("$item") ;;
+  esac
+  missing="${missing:+$missing, }$1: $item"
+  checks+=("MISSING - $2: $3")
 }
 
 with_timeout() {
@@ -40,7 +60,7 @@ with_timeout() {
 }
 
 probe_permissions() {
-  with_timeout 15 /usr/bin/swift - 2>/dev/null <<'SWIFT'
+  with_timeout 15 swift - 2>/dev/null <<'SWIFT'
 import ApplicationServices
 import Foundation
 
@@ -79,86 +99,133 @@ if let specifier = property.coerce(toDescriptorType: DescType(typeObjectSpecifie
 SWIFT
 }
 
+probe_ios() {
+  local simulators status booted
+  if simulators=$(with_timeout 8 xcrun simctl list devices booted --json </dev/null 2>/dev/null); then
+    if ! booted=$(python3 -c '
+import json
+import sys
+
+devices = json.load(sys.stdin)["devices"]
+print(sum(
+    device["state"] == "Booted"
+    for runtime, entries in devices.items()
+    if runtime.startswith("com.apple.CoreSimulator.SimRuntime.iOS-")
+    for device in entries
+))
+' <<< "$simulators" 2>/dev/null); then
+      unavailable ios "iOS Simulator" "simctl returned unreadable output. Check Xcode Simulator." "unreadable output"
+    elif (( booted > 0 )); then
+      ios_level=2
+      ok "iOS Simulator" "$booted booted."
+    else
+      unavailable ios "iOS Simulator" "no booted iOS devices. Boot an iOS device in Xcode Simulator." "no booted iOS devices"
+    fi
+  else
+    status=$?
+    if [[ "$status" == 124 ]]; then
+      unavailable ios "iOS Simulator" "probe timed out. Check Xcode Simulator." "probe timed out"
+    else
+      unavailable ios "iOS Simulator" "probe failed (exit $status). Check xcrun simctl and Xcode Simulator." "probe failed"
+    fi
+  fi
+}
+
+write_preflight() {
+  local IFS=$'\n'
+  python3 - "$json_path" "$macos_level" "${macos_missing[*]-}" "$ios_level" "${ios_missing[*]-}" "$web_level" "${web_missing[*]-}" <<'PYTHON'
+from datetime import datetime, timezone
+import json
+from pathlib import Path
+import sys
+
+output, macos_level, macos_missing, ios_level, ios_missing, web_level, web_missing = sys.argv[1:]
+platforms = {
+    name: {"level": int(level), "missing": missing.splitlines()}
+    for name, level, missing in (
+        ("macos", macos_level, macos_missing),
+        ("ios", ios_level, ios_missing),
+        ("web", web_level, web_missing),
+    )
+}
+data = {
+    "platforms": platforms,
+    "checked_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+}
+Path(output).write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+PYTHON
+}
+
 platform=$(uname -s)
 if [[ "$platform" == Darwin ]]; then
-  developer_dir=$(with_timeout 5 /usr/bin/xcode-select -p </dev/null 2>/dev/null) || developer_dir=
+  developer_dir=$(with_timeout 5 xcode-select -p </dev/null 2>/dev/null) || developer_dir=
   permissions=
   # The Swift and xcrun shims can offer to install tools on an unconfigured Mac.
   if [[ -d "$developer_dir" ]]; then
     # System Events may have exited while idle. Open it in the background for the query.
-    with_timeout 5 /usr/bin/open -g -j -b com.apple.systemevents </dev/null >/dev/null 2>&1 || true
+    with_timeout 5 open -g -j -b com.apple.systemevents </dev/null >/dev/null 2>&1 || true
     permissions=$(probe_permissions) || true
   fi
   privacy="System Settings > Privacy & Security"
   if [[ "$permissions" == *"accessibility=true"* ]]; then
     ok "Accessibility" "granted to the calling process."
   elif [[ "$permissions" == *"accessibility=false"* ]]; then
-    unavailable "Accessibility" "grant access to the host app in $privacy > Accessibility."
+    unavailable macos "Accessibility" "grant access to the host app in $privacy > Accessibility."
   else
-    unavailable "Accessibility" "could not check permission. Verify Swift can run with the selected developer tools."
+    unavailable macos "Accessibility" "could not check permission. Verify Swift can run with the selected developer tools."
   fi
   if [[ "$permissions" == *"screen_recording=true"* ]]; then
     ok "Screen Recording" "granted to the calling process."
   elif [[ "$permissions" == *"screen_recording=false"* ]]; then
-    unavailable "Screen Recording" "grant access to the host app in $privacy > Screen & System Audio Recording."
+    unavailable macos "Screen Recording" "grant access to the host app in $privacy > Screen & System Audio Recording."
   else
-    unavailable "Screen Recording" "could not check permission. Verify Swift can run with the selected developer tools."
+    unavailable macos "Screen Recording" "could not check permission. Verify Swift can run with the selected developer tools."
   fi
   if [[ "$permissions" == *"system_events=true"* ]]; then
     ok "System Events query" "UI elements enabled."
   elif [[ "$permissions" == *"system_events=false"* ]]; then
-    unavailable "System Events query" "UI elements disabled. Check $privacy > Accessibility."
+    unavailable macos "System Events query" "UI elements disabled. Check $privacy > Accessibility."
   elif [[ "$permissions" == *"system_events_error=-1743"* || "$permissions" == *"system_events_error=-1744"* ]]; then
-    unavailable "System Events query" "allow the host app to control System Events in $privacy > Automation."
+    unavailable macos "System Events query" "allow the host app to control System Events in $privacy > Automation."
   else
-    unavailable "System Events query" "could not query UI elements. Check the selected developer tools and run from a signed-in desktop session."
+    unavailable macos "System Events query" "could not query UI elements. Check the selected developer tools and run from a signed-in desktop session."
   fi
 
   xcode_ready=false
-  if [[ -d "$developer_dir" ]] && with_timeout 5 /usr/bin/xcrun --find xcodebuild </dev/null >/dev/null 2>&1; then
+  if [[ -d "$developer_dir" ]] && with_timeout 5 xcrun --find xcodebuild </dev/null >/dev/null 2>&1; then
     xcode_ready=true
     ok "Xcode tools" "xcodebuild is available."
+    probe_ios
   else
-    unavailable "Xcode tools" "install Xcode and select its developer directory."
-  fi
-
-  simulator_ready=false
-  simulators=
-  if [[ "$xcode_ready" == true ]]; then
-    simulators=$(with_timeout 8 /usr/bin/xcrun simctl list devices booted </dev/null 2>/dev/null) || simulators=
-  fi
-  booted=$(awk '/\(Booted\)/ { count++ } END { print count+0 }' <<< "$simulators")
-  if (( booted > 0 )); then
-    simulator_ready=true
-    ok "iOS Simulator" "$booted booted."
-  else
-    unavailable "iOS Simulator" "boot an iOS device in Xcode Simulator."
+    unavailable macos "Xcode tools" "install Xcode and select its developer directory."
+    unavailable ios "iOS Simulator" "could not run simctl. Install Xcode and select its developer directory." "Xcode tools unavailable"
   fi
 
   macos_automation_ready=false
-  if automation=$(with_timeout 5 /usr/bin/automationmodetool </dev/null 2>/dev/null); then
+  if automation=$(with_timeout 5 automationmodetool </dev/null 2>/dev/null); then
     if [[ "$automation" == *"This device requires user authentication"* ]]; then
-      unavailable "Xcode automation authentication" "${automation//$'\n'/ } Authorize a macOS UI test in Xcode."
+      unavailable macos "Xcode automation authentication" "${automation//$'\n'/ } Authorize a macOS UI test in Xcode."
     elif [[ "$automation" == *"DOES NOT REQUIRE user authentication"* ]]; then
       ok "Xcode automation authentication" "${automation//$'\n'/ }"
       macos_automation_ready=true
     else
-      unavailable "Xcode automation authentication" "authentication status unknown. Check automationmodetool in a signed-in macOS session."
+      unavailable macos "Xcode automation authentication" "authentication status unknown. Check automationmodetool in a signed-in macOS session."
     fi
     if [[ "$automation" == *"Automation Mode is enabled."* ]]; then
       macos_automation_ready=true
     fi
   else
-    unavailable "Xcode automation authentication" "automationmodetool did not return a status. Check it in a signed-in macOS session."
+    unavailable macos "Xcode automation authentication" "automationmodetool did not return a status. Check it in a signed-in macOS session."
   fi
 
   if [[ "$permissions" == *"accessibility=true"* && "$permissions" == *"screen_recording=true"* ]]; then
-    level=1
-  elif [[ "$xcode_ready" == true && ( "$simulator_ready" == true || "$macos_automation_ready" == true ) ]]; then
-    level=2
+    macos_level=1
+  elif [[ "$xcode_ready" == true && "$macos_automation_ready" == true ]]; then
+    macos_level=2
   fi
 else
-  unavailable "Desktop access" "macOS-only checks. Browser availability is listed below."
+  unavailable macos "Desktop access" "macOS-only check."
+  unavailable ios "iOS Simulator" "requires macOS and Xcode."
 fi
 
 browsers=
@@ -183,10 +250,14 @@ find_browser Firefox firefox firefox-esr "/Applications/Firefox.app" "${HOME:-}/
 find_browser Edge microsoft-edge microsoft-edge-stable "/Applications/Microsoft Edge.app" "${HOME:-}/Applications/Microsoft Edge.app"
 find_browser Brave brave brave-browser "/Applications/Brave Browser.app" "${HOME:-}/Applications/Brave Browser.app"
 if [[ -n "$browsers" ]]; then
+  web_level=2
   ok "Browsers" "$browsers."
 else
-  unavailable "Browsers" "install a supported browser or expose its executable on PATH."
+  unavailable web "Browsers" "install a supported browser or expose its executable on PATH."
 fi
 
-printf 'ACCESS: level %s - %s\n' "$level" "${missing:-none missing}"
+if [[ -n "$json_path" ]]; then
+  write_preflight
+fi
+printf 'ACCESS: macos=%s ios=%s web=%s - %s\n' "$macos_level" "$ios_level" "$web_level" "${missing:-none missing}"
 printf '%s\n' "${checks[@]}"

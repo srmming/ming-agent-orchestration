@@ -1,6 +1,8 @@
 {
   "app": "Demo Plant Planner",
+  "platform": "macos",
   "access_level": 3,
+  "demo_data_proof": "The screenshot shows the Demo Garden title.",
   "coverage": [{"screen": "Garden", "look": true, "interact": false}],
   "findings": [
     {"severity": "serious", "status": "new", "basis": "goal", "screen": "Garden", "title": "The demo fern disappears", "repro_count": 2, "video": "https://example.com/demo-fern.mp4"},

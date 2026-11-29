@@ -29,6 +29,34 @@ class ReportTests(unittest.TestCase):
     def write_findings(self, data):
         (self.report_dir / "findings.json").write_text(json.dumps(data), encoding="utf-8")
 
+    def write_preflight(self, *, macos=1, ios=3, web=3):
+        data = {
+            "platforms": {
+                platform: {"level": level, "missing": []}
+                for platform, level in (("macos", macos), ("ios", ios), ("web", web))
+            },
+            "checked_at": "2026-11-29T10:00:00Z",
+        }
+        (self.report_dir / "preflight.json").write_text(json.dumps(data), encoding="utf-8")
+
+    def interaction(self):
+        (self.report_dir / "garden.png").write_bytes(PNG)
+        return {
+            "platform": "macos",
+            "access_level": 1,
+            "demo_data_proof": "The title bar says Demo Garden.",
+            "coverage": [{"screen": "Garden", "interact": True, "evidence": ["garden.png"]}],
+        }
+
+    def assert_incomplete(self, *reasons):
+        result = self.run_report()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        first_line = result.stdout.partition("\n")[0]
+        self.assertTrue(first_line.startswith("VERDICT: INCOMPLETE - "), first_line)
+        for reason in reasons:
+            self.assertIn(reason, first_line)
+        return (self.report_dir / "report.html").read_text(encoding="utf-8")
+
     def assert_report(self, verdict):
         result = self.run_report()
         self.assertEqual(result.returncode, 0, result.stderr)
@@ -44,6 +72,7 @@ class ReportTests(unittest.TestCase):
             "serious": "VERDICT: SERIOUS - 2 serious",
             "incomplete": "VERDICT: INCOMPLETE - access level 3 / 4 screens not clicked",
         }
+        self.write_preflight(macos=2)
         (self.report_dir / "fern.png").write_bytes(PNG)
         for case, verdict in cases.items():
             with self.subTest(case=case):
@@ -61,17 +90,153 @@ class ReportTests(unittest.TestCase):
                     self.assertIn("data:image/png;base64,", page)
                     self.assertIn("Large text on the reminder list", page)
                 if case == "serious":
-                    self.assertIn("https://example.com/demo-fern.mp4", page)
+                    self.assertIn("outside report folder, not embedded", page)
+                    self.assertNotIn("https://example.com/demo-fern.mp4", page)
                     self.assertNotIn("Add a plant search", page.split("</section>", 1)[0])
                     self.assertIn("Add a plant search", page)
 
     def test_incomplete_when_coverage_is_empty_or_a_screen_was_not_clicked(self):
-        self.write_findings({"access_level": 1})
+        self.write_preflight()
+        data = self.interaction()
+        self.write_findings(dict(data, coverage=[]))
         self.assert_report("VERDICT: INCOMPLETE - no coverage recorded")
-        self.write_findings({"access_level": 1, "coverage": [{"screen": "Garden"}]})
+        self.write_findings(dict(data, coverage=[{"screen": "Garden"}]))
         self.assert_report("VERDICT: INCOMPLETE - 1 screen not clicked")
-        self.write_findings({"access_level": 3, "coverage": [{"interact": True}]})
+        self.write_findings(dict(data, access_level=3))
         self.assert_report("VERDICT: INCOMPLETE - access level 3")
+
+    def test_preflight_is_required(self):
+        self.write_findings(self.interaction())
+        self.assert_incomplete("preflight.json missing")
+
+    def test_preflight_must_be_readable_and_contain_the_selected_platform(self):
+        self.write_findings(self.interaction())
+        preflight = self.report_dir / "preflight.json"
+        for value, reason in (
+            ("{ invalid json", "preflight.json unreadable"),
+            ('{"platforms":{"ios":{"level":2}}}', "macos level missing or invalid"),
+            ('{"platforms":{"macos":{"level":true}}}', "macos level missing or invalid"),
+        ):
+            with self.subTest(value=value):
+                preflight.write_text(value, encoding="utf-8")
+                self.assert_incomplete(reason)
+
+    def test_preflight_outside_the_report_cannot_authorize_a_pass(self):
+        self.write_findings(self.interaction())
+        self.write_preflight()
+        preflight = self.report_dir / "preflight.json"
+        with tempfile.TemporaryDirectory() as outside:
+            external = Path(outside) / preflight.name
+            shutil.copyfile(preflight, external)
+            preflight.unlink()
+            preflight.symlink_to(external)
+            self.assert_incomplete("preflight.json outside report folder")
+
+    def test_platform_is_explicit_and_supported(self):
+        self.write_preflight()
+        data = self.interaction()
+        del data["platform"]
+        data["platforms"] = ["macos"]
+        self.write_findings(data)
+        self.assert_incomplete("platform missing or invalid")
+        for platform in (None, "android", ["macos"]):
+            with self.subTest(platform=platform):
+                self.write_findings(dict(data, platform=platform))
+                self.assert_incomplete("platform missing or invalid")
+
+    def test_access_level_is_an_explicit_integer(self):
+        self.write_preflight()
+        data = self.interaction()
+        del data["access_level"]
+        self.write_findings(data)
+        self.assert_incomplete("access_level missing or invalid")
+        for level in (None, True, "1", 1.0, 0, 4):
+            with self.subTest(level=level):
+                self.write_findings(dict(data, access_level=level))
+                self.assert_incomplete("access_level missing or invalid")
+
+    def test_preflight_for_another_platform_cannot_authorize_a_pass(self):
+        self.write_preflight(macos=3, ios=2, web=2)
+        self.write_findings(self.interaction())
+        self.assert_incomplete("capped macos access level 1 to 3", "access level 3")
+
+    def test_stronger_claim_is_capped_and_weaker_claim_is_retained(self):
+        self.write_preflight(macos=2)
+        data = self.interaction()
+        self.write_findings(data)
+        page = self.assert_report("VERDICT: PASS - all 1 screen clicked / capped macos access level 1 to 2")
+        self.assertIn("clicked 1 of 1 screens, access level 2", page)
+        self.write_preflight(macos=1)
+        self.write_findings(dict(data, access_level=2))
+        page = self.assert_report("VERDICT: PASS - all 1 screen clicked")
+        self.assertIn("clicked 1 of 1 screens, access level 2", page)
+        self.write_findings(dict(data, access_level=3))
+        self.assert_incomplete("access level 3")
+
+    def test_all_evidence_for_each_interaction_must_be_local_media(self):
+        self.write_preflight()
+        data = self.interaction()
+        (self.report_dir / "notes.txt").write_text("not media", encoding="utf-8")
+        for evidence in (None, [], "garden.png", [None], ["missing.png"],
+                         ["https://example.com/garden.mp4"], ["notes.txt"], ["garden.png", "missing.png"]):
+            with self.subTest(evidence=evidence):
+                row = {"screen": "Reminders", "interact": True, "evidence": evidence}
+                self.write_findings(dict(data, coverage=[*data["coverage"], row]))
+                page = self.assert_incomplete("1 screen not clicked", "invalid interaction evidence")
+                self.assertIn("clicked 1 of 2 screens", page)
+                self.assertIn('Reminders</th><td><span class="no"', page)
+        del data["coverage"][0]["evidence"]
+        self.write_findings(data)
+        self.assert_incomplete("1 screen not clicked", "invalid interaction evidence")
+
+    def test_valid_image_and_video_evidence_are_rendered(self):
+        self.write_preflight(web=2)
+        data = self.interaction()
+        clip = self.report_dir / "clip #1.mp4"
+        clip.write_bytes(b"demo video")
+        data["coverage"][0]["evidence"].append(str(clip))
+        self.write_findings(dict(data, platform="web", access_level=2))
+        page = self.assert_report("VERDICT: PASS - all 1 screen clicked")
+        self.assertIn("data:image/png;base64,", page)
+        self.assertIn('href="clip%20%231.mp4"', page)
+
+    def test_unproven_demo_data_blocks_a_pass_and_preserves_the_blocker(self):
+        self.write_preflight()
+        data = self.interaction()
+        blocker = "Could not verify the demo ledger name."
+        del data["demo_data_proof"]
+        self.write_findings(data)
+        self.assert_incomplete("demo_data_proof missing")
+        for proof in ("", "  ", None):
+            with self.subTest(proof=proof):
+                self.write_findings(dict(data, demo_data_proof=proof, not_tested=[blocker]))
+                self.assertIn(blocker, self.assert_incomplete("demo_data_proof missing"))
+        self.write_findings(dict(data, demo_data_proof="", findings=[{"severity": "serious"}]))
+        self.assert_incomplete("demo_data_proof missing")
+
+    def test_every_media_field_rejects_paths_outside_the_report(self):
+        self.write_preflight()
+        data = self.interaction()
+        with tempfile.TemporaryDirectory() as outside:
+            screenshot = Path(outside) / "outside.png"
+            screenshot.write_bytes(PNG)
+            video = Path(outside) / "outside.mp4"
+            video.write_bytes(b"outside video")
+            (self.report_dir / "escape.png").symlink_to(screenshot)
+            (self.report_dir / "escape.mp4").symlink_to(video)
+            data["coverage"][0]["evidence"] = ["escape.png", "escape.mp4"]
+            data["findings"] = [
+                {"screenshot": str(screenshot), "video": str(video)},
+                {"video": "https://example.com/outside.mp4"},
+            ]
+            data["screens"] = [{"screenshot": f"../{screenshot.parent.name}/{screenshot.name}"}]
+            data["tasks"] = [{"screenshot": "escape.png"}]
+            data["user_views"] = [{"screenshot": str(screenshot)}]
+            self.write_findings(data)
+            page = self.assert_incomplete("invalid interaction evidence")
+            self.assertEqual(page.count("outside report folder, not embedded"), 8)
+            self.assertNotIn("base64,", page)
+            self.assertNotIn("<a href=", page)
 
     def test_v1_compatibility(self):
         (self.report_dir / "garden.png").write_bytes(PNG)
@@ -87,17 +252,21 @@ class ReportTests(unittest.TestCase):
                                                        "label": "Missing plant"}],
             }],
         })
-        page = self.assert_report("VERDICT: SERIOUS - 1 serious")
+        page = self.assert_incomplete("demo_data_proof missing", "preflight.json missing")
         for content in ("Demo Garden", "demo build", "Demo platform", "List is empty",
                         "Open Garden", "A fern", "Empty list", "Garden overview", "Missing plant",
                         "data:image/png;base64,", 'class="box"', "left:10.00%;top:20.00%"):
             self.assertIn(content, page)
 
     def test_html_escapes_text_and_video_attributes(self):
-        (self.report_dir / "garden.png").write_bytes(PNG)
+        self.write_preflight()
+        data = self.interaction()
+        clip = 'clip & "fern".mp4'
+        (self.report_dir / clip).write_bytes(b"demo video")
         payload = '<script>"demo"&</script>'
         escaped = "&lt;script&gt;&quot;demo&quot;&amp;&lt;/script&gt;"
         self.write_findings({
+            **data,
             "app": payload, "access_note": payload, "demo_data_proof": payload,
             "coverage": [{"screen": payload, "note": payload}],
             "tasks": [{"task": payload, "result": "stuck", "note": payload}],
@@ -106,7 +275,7 @@ class ReportTests(unittest.TestCase):
             "findings": [
                 {"title": payload, "steps": [payload], "screenshot": "garden.png",
                  "boxes": [{"x": 0, "y": 0, "w": 1, "h": 1, "label": payload}],
-                 "video": 'https://example.com/video?q="fern"&demo=1'},
+                 "video": clip},
                 {"title": "Unusable link", "video": "javascript:alert(1)"},
             ],
             "not_tested": [payload],
@@ -114,12 +283,12 @@ class ReportTests(unittest.TestCase):
         page = self.assert_report("VERDICT: INCOMPLETE - 1 screen not clicked")
         self.assertNotIn(payload, page)
         self.assertGreaterEqual(page.count(escaped), 15)
-        self.assertIn('href="https://example.com/video?q=&quot;fern&quot;&amp;demo=1"', page)
+        self.assertIn('href="clip%20%26%20%22fern%22.mp4"', page)
         self.assertNotIn("javascript:", page)
 
     def test_missing_screenshot(self):
         self.write_findings({"findings": [{"screenshot": 'missing<&".png'}]})
-        page = self.assert_report("VERDICT: INCOMPLETE - no coverage recorded")
+        page = self.assert_incomplete("no coverage recorded")
         self.assertIn("Screenshot not found", page)
         self.assertIn("missing&lt;&amp;&quot;.png", page)
         self.assertNotIn("<img", page)

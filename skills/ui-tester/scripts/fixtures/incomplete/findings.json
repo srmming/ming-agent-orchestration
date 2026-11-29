@@ -1,7 +1,9 @@
 {
   "app": "Demo Plant Planner",
+  "platform": "macos",
   "access_level": 3,
   "access_note": "The demo was available as screenshots.",
+  "demo_data_proof": "The screenshot shows the Demo Garden title.",
   "coverage": [
     {"screen": "Garden", "look": true, "interact": false},
     {"screen": "Reminders", "look": true, "interact": false},

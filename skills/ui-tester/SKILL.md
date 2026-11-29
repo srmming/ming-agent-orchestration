@@ -35,33 +35,49 @@ Look for `ui-test.md` in the repository root, `docs/` or `.github/`. It tells yo
 - what is **not** a problem (known render artifacts, intentional quirks);
 - which actions must never run;
 - the typical user tasks;
-- optionally a folder to copy the report into.
+- optionally a folder outside the Git repository for a copy of the report.
 
 The guide overrides your guesses. If there is none, work these out from the README, scripts and code, and at the end offer the human a filled copy of `references/project-guide-template.md` with what you learned.
 
 ## 3. Preflight first
 
-Before anything else run:
+Create one report directory per tested platform outside the repository, under
+`~/ui-test-reports/<app>-<YYYYMMDD-HHMM>/`. Before launching the app, run:
 
 ```bash
-bash scripts/preflight.sh
+bash scripts/preflight.sh --json "<report-dir>/preflight.json"
 ```
 
-Its first line is `ACCESS: level <1|2|3> - <missing items>`. The levels:
+The first line is `ACCESS: macos=<n> ios=<n> web=<n> - <missing items>`.
+`preflight.json` records each platform's level and missing checks under
+`platforms`, plus a UTC `checked_at` timestamp. Each platform has its own
+capability level:
 
-1. **Real clicks** in a real window (computer use, an accessibility CLI, a browser you drive, a booted Simulator you drive).
-2. **Scripted UI tests**: XCUITest written in a **temporary copy** of the repository (never in the repo itself), or Playwright.
-3. **Static only**: offscreen renders or screenshots, no interaction.
+| Platform | Level 1 | Level 2 |
+|---|---|---|
+| `macos` | Accessibility and Screen Recording are available to the calling process | Xcode and macOS UI automation are available |
+| `ios` | — | Xcode reports a booted iOS simulator |
+| `web` | — | A supported browser is available |
 
-The script only checks desktop and Simulator access; browsers are listed but do not raise its level. Record as `access_level` the level you actually tested at (driving a real browser window counts as 1), plus an `access_note`.
+Level 3 is static only. The simulator check reports timeouts and probe failures
+separately from zero booted iOS devices. Rerun preflight if access changes
+before testing, for example after booting the simulator.
 
-Below level 1, tell the human in one line what is missing and how to grant it (the preflight prints the System Settings path), then go on at the best level you have. **Level 3 can never be a PASS**.
+Record `platform` as `macos`, `ios`, or `web` in `findings.json`. Record
+`access_level` as the integer for the access you actually used (1 real-window
+interaction, 2 scripted UI interaction, 3 static only) and explain missing
+access and how to grant it in `access_note`. Use a temporary copy of the
+repository for any XCUITest you write. The report caps a stronger claim to the
+preflight level for the selected platform and reports the adjustment.
 
 ## 4. Prove demo data, then test everything
 
 Launch the app the way the guide (or the project) says, preferring its demo, preview or sample mode. Before touching anything, **prove on screen** that it runs on demo data, for example the title bar shows the sample ledger's name, or the records are the known sample records. Write how you proved it in `demo_data_proof`, with a screenshot.
 
-If you cannot prove it, stop: report what you saw and ask the human. Do not test on data that might be real.
+If you cannot prove it, stop interacting. Leave `demo_data_proof` empty, record
+the blocker in `not_tested` and `summary`, and still build and return the
+report. The script returns INCOMPLETE and the lead takes the blocker to the
+human. Do not test on data that might be real.
 
 Once proven, test destructive actions too (delete, restore, reset, import, undo): that is where real damage hides. Still never:
 
@@ -76,9 +92,17 @@ Use a simulator, browser profile or device nobody else is using.
 
 **Pass 1, as a newcomer.** Do not read the code yet. Do the guide's typical user tasks, or 3–5 tasks you infer from the app's purpose (for example "add an expense", "change the main currency"). For each task note hesitation, wrong clicks, things you looked for and did not find. Record each in `tasks` with `result` (`done`, `stuck`, `failed`), the number of `steps`, a `note` and a screenshot.
 
-**Pass 2, with the code.** Read the navigation (routes, tabs, sidebar, menus, sheets, dialogs, settings) and list every screen in scope. Visit each one, covering what pass 1 missed. A screen that pass 1 could not find is itself a finding: say how a user is meant to get there.
+**Pass 2, with the code.** Read the navigation (routes, tabs, sidebar, menus,
+sheets, dialogs, settings) and visit every screen in scope. Record a
+discoverability finding if you tried and failed to reach the screen for a
+task in pass 1. Include the task and the intended route.
 
-Fill `coverage` with one row per screen in scope: `look`, `interact`, `states`, `variants` as true or false, and a `note` for anything false. Be honest: a row with `interact: false` makes the verdict INCOMPLETE, and that is the correct outcome when you could not interact.
+Fill `coverage` with one row per screen in scope. Set `look`, `interact`,
+`states`, and `variants` to true or false, with a `note` for anything false.
+For every `interact: true` row, add `evidence` as a non-empty list of paths
+to screenshots or videos captured after interacting with that screen. Keep
+every file in the report directory. The script counts the row as clicked only
+if every evidence path resolves to an existing image or video file there.
 
 ## 6. The 3-second test, on every screen
 
@@ -127,7 +151,11 @@ Take a screenshot of each screen even when it is fine, and of each problem at th
 
 ## 9. Report
 
-Make the report directory outside the repository: `~/ui-test-reports/<app>-<YYYYMMDD-HHMM>/`, screenshots in `shots/`, videos next to them. Write `findings.json` in the format documented at the top of `scripts/make_report.py`. Draw each finding's `boxes` generously around the problem.
+Keep `preflight.json` and `findings.json` in the report directory and put
+screenshots and videos in `shots/`. Write `findings.json` in the format
+documented in `scripts/make_report.py`. Use paths relative to the report
+directory so they still work after copying. Draw each finding's `boxes`
+generously around the problem.
 
 Build it:
 
@@ -139,11 +167,20 @@ The first line of its output is the verdict, **computed by the script, never cho
 
 `VERDICT: PASS|SERIOUS|INCOMPLETE - <reason>`
 
-- SERIOUS: a serious finding that is `new` or `still`.
-- otherwise INCOMPLETE: access level 3, no coverage, or a screen not interacted with.
-- otherwise PASS.
+- Missing or empty demo data proof produces INCOMPLETE.
+- With demo data proof, any serious finding marked `new` or `still` produces SERIOUS.
+- Otherwise PASS requires a supported `platform`, readable `preflight.json`
+  with a level for that platform, explicit integer `access_level` of 1 or 2
+  after applying the cap, and non-empty coverage where every row shows
+  interaction with valid evidence. If any requirement is missing, the verdict
+  is INCOMPLETE and the first line gives the reason.
 
-Open `report.html` once (or screenshot it) to check the boxes sit on the problems; fix and rebuild if not. If the guide names a report folder in the project, copy the whole directory there too.
+Open `report.html` once (or screenshot it) to check the boxes sit on the
+problems. Adjust them and rebuild if needed. Screenshots are embedded and
+video links point to files in the report directory. Paths outside it are
+shown as “outside report folder, not embedded.” Copy the whole report
+directory only if the project guide names a destination outside the Git
+repository. The lead handles any copy into the repository.
 
 The report has two readers: the top of `report.html` is for the human (verdict, what to look at first); `findings.json` is for the agent that will fix things, so make `steps`, `expected` and `actual` precise enough to act on without you.
 

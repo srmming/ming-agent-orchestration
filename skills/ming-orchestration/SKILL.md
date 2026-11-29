@@ -54,9 +54,18 @@ Names: `<slug>` is a short kebab-case name of the feature, `<base>` the default 
 - the **Reviewer** (`reviewer` brief, Codex, its own agent window): the goal, the plan, review against `origin/<base>`;
 - the **UI tester** (`ui_tester` brief, Terra), only if there were UI tasks: the goal and the screens touched.
 
-Their first line is the verdict: `REVIEW: PASS` / `REVIEW: CHANGES`, `VERDICT: PASS` / `VERDICT: SERIOUS` / `VERDICT: INCOMPLETE` (the UI tester's line comes from its report script).
+Their first line is the verdict: `REVIEW: PASS` / `REVIEW: CHANGES`, `VERDICT: PASS` / `VERDICT: SERIOUS` / `VERDICT: INCOMPLETE` (the UI tester's line comes from its report script). If a UI test was required, treat a missing or unreadable `VERDICT:` line as INCOMPLETE.
 
-**3.8 Fix loop.** UI `VERDICT: INCOMPLETE` does not go to the fixer: tell the user what could not be tested and why (usually a missing permission), and ask whether to grant it and re-test, or accept and ship. If the review is `CHANGES` or the UI test is `SERIOUS`: create (or reuse) a **Fixer** (Codex, `developer` brief) in the feature workspace with every serious finding verbatim: "fix each at its root cause, then commit". Then run 3.7 again (send the same Reviewer and UI tester a follow-up). **At most 2 fix rounds.** After that, stop and ask the user: what keeps failing, and what you would do.
+**3.8 Fix loop.** For an INCOMPLETE UI test, including a missing or unreadable
+verdict, tell the user what could not be verified and why. Ask whether to
+clear the blocker and re-test or explicitly approve shipping with incomplete
+UI coverage. Require a passing re-test or that approval before shipping.
+For a review of `CHANGES` or a UI test of `SERIOUS`, create (or
+reuse) a **Fixer** (Codex, `developer` brief) in the feature workspace with
+every serious finding verbatim: "fix each at its root cause, then commit".
+Then run 3.7 again (send the same Reviewer and UI tester a follow-up).
+**At most 2 fix rounds.** After that, stop and tell the user what keeps failing
+and what you would do.
 
 **3.9 Ship.** Section 4.
 
@@ -77,7 +86,7 @@ Never merge, push or force-push by other means.
 
 ## 5. Quick-fix flow
 
-Follow the `quick-fix` skill (installed next to this one). It is the same flow, also usable on its own.
+Follow the `quick-fix` skill (installed next to this one). The quick-fix flow runs code review and CI without the UI tester, and can also be used on its own.
 
 ## 6. Rules for you
 
