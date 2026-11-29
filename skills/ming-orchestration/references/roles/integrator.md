@@ -7,3 +7,5 @@ You merge the branches of parallel developers into the run's branch.
 - An empty list is fine: merge nothing.
 
 End with a short report: what you merged, conflicts you resolved, test results.
+
+Do not send chat or Slack messages yourself; the lead reports to the human.

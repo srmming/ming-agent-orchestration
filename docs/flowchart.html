@@ -43,13 +43,17 @@ h1{font-size:22px;margin:0 0 4px} h2{font-size:17px;margin:32px 0 8px}
   mu --&gt; slim[&quot;Slimmer: what code can be removed&lt;br/&gt;Opus 5.5 · medium&quot;]:::claude
 
   slim --&gt; review[&quot;Reviewer (own window)&lt;br/&gt;Codex GPT-6.2 Sol · high · fast · read-only&quot;]:::codex
-  slim --&gt; uitest[&quot;UI tester: uses every screen like a user&lt;br/&gt;GPT-6.1 Terra · high · fast&lt;br/&gt;annotated screenshots → HTML report&quot;]:::codex
+  slim -- &quot;UI changed&quot; --&gt; uitest[&quot;UI tester: uses every screen like a user&lt;br/&gt;GPT-6.1 Terra · high · fast&lt;br/&gt;annotated screenshots → HTML report&quot;]:::codex
   review -- &quot;fail (max 2 rounds)&quot; --&gt; fixf[&quot;Fix the findings&lt;br/&gt;Codex GPT-6.2 Sol&quot;]:::codex
   uitest -- &quot;serious issue (max 2 rounds)&quot; --&gt; fixf
   fixf --&gt; review
   fixf --&gt; uitest
-  review --&gt; pr
-  uitest --&gt; pr[&quot;Open PR&quot;]:::script
+  review -- PASS --&gt; ready[&quot;Review passed and UI test passed, approved or skipped&quot;]:::claude
+  uitest -- PASS --&gt; ready
+  uitest -- &quot;INCOMPLETE or missing verdict&quot; --&gt; uiDecision[&quot;Ask you to re-test or approve shipping&quot;]:::you
+  uiDecision -- &quot;re-test&quot; --&gt; uitest
+  uiDecision -- &quot;approved&quot; --&gt; ready
+  ready --&gt; pr[&quot;Open PR&quot;]:::script
   review -. &quot;still failing after 2&quot; .-&gt; stuck[&quot;Stop and ask you&quot;]:::you
 
   pr --&gt; ci[&quot;Wait for CI checks&lt;br/&gt;polled every 2 min&quot;]:::script
@@ -60,7 +64,7 @@ h1{font-size:22px;margin:0 0 4px} h2{font-size:17px;margin:32px 0 8px}
   mergeGate -- semi auto --&gt; youMerge[&quot;You click merge&quot;]:::you
   auto --&gt; done
   youMerge --&gt; done[&quot;Wrap-up: update task card, send report&quot;]:::claude
-</pre></div><h2>2. Quick fix (short flow)</h2><div class="card"><pre class="mermaid">flowchart LR
+</pre></div><h2>2. Quick fix (short flow)</h2><p>Quick fixes run code review and CI without a UI tester.</p><div class="card"><pre class="mermaid">flowchart LR
   classDef you fill:#fde2e2,stroke:#d33,color:#000
   classDef codex fill:#e3eefc,stroke:#3b78d8,color:#000
   classDef script fill:#eeeeee,stroke:#888,color:#000
@@ -101,13 +105,17 @@ h1{font-size:22px;margin:0 0 4px} h2{font-size:17px;margin:32px 0 8px}
   mu --&gt; slim[&quot;减负：看哪些代码能删&lt;br/&gt;Opus 5.5 · 中&quot;]:::claude
 
   slim --&gt; review[&quot;审核（单独窗口）&lt;br/&gt;Codex GPT-6.2 Sol · 高 · 快速 · 只读&quot;]:::codex
-  slim --&gt; uitest[&quot;界面测试员：像用户一样点每个界面&lt;br/&gt;GPT-6.1 Terra · 高 · 快速&lt;br/&gt;问题截图标注 → HTML 报告&quot;]:::codex
+  slim -- &quot;界面有改动&quot; --&gt; uitest[&quot;界面测试员：像用户一样点每个界面&lt;br/&gt;GPT-6.1 Terra · 高 · 快速&lt;br/&gt;问题截图标注 → HTML 报告&quot;]:::codex
   review -- &quot;不过（最多 2 轮）&quot; --&gt; fixf[&quot;按问题修改&lt;br/&gt;Codex GPT-6.2 Sol&quot;]:::codex
   uitest -- &quot;严重问题（最多 2 轮）&quot; --&gt; fixf
   fixf --&gt; review
   fixf --&gt; uitest
-  review --&gt; pr
-  uitest --&gt; pr[&quot;提 PR&quot;]:::script
+  review -- 通过 --&gt; ready[&quot;审核通过，界面测试通过、获准或无需测试&quot;]:::claude
+  uitest -- 通过 --&gt; ready
+  uitest -- &quot;没测全或没有有效结论&quot; --&gt; uiDecision[&quot;问你要重测还是同意上线&quot;]:::you
+  uiDecision -- &quot;重测&quot; --&gt; uitest
+  uiDecision -- &quot;同意上线&quot; --&gt; ready
+  ready --&gt; pr[&quot;提 PR&quot;]:::script
   review -. &quot;2 轮还不过&quot; .-&gt; stuck[&quot;停下问你&quot;]:::you
 
   pr --&gt; ci[&quot;等 CI 检查&lt;br/&gt;脚本每 2 分钟看一次&quot;]:::script
@@ -118,7 +126,7 @@ h1{font-size:22px;margin:0 0 4px} h2{font-size:17px;margin:32px 0 8px}
   mergeGate -- 半自动 --&gt; youMerge[&quot;你点合并&quot;]:::you
   auto --&gt; done
   youMerge --&gt; done[&quot;收尾：更新任务卡、发汇报&quot;]:::claude
-</pre></div><h2>二、快修（短流程）</h2><div class="card"><pre class="mermaid">flowchart LR
+</pre></div><h2>二、快修（短流程）</h2><p>快修会跑代码审核和 CI，不派界面测试员。</p><div class="card"><pre class="mermaid">flowchart LR
   classDef you fill:#fde2e2,stroke:#d33,color:#000
   classDef codex fill:#e3eefc,stroke:#3b78d8,color:#000
   classDef script fill:#eeeeee,stroke:#888,color:#000

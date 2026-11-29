@@ -52,11 +52,26 @@ Names: `<slug>` is a short kebab-case name of the feature, `<base>` the default 
 
 **3.7 Review and UI test, at the same time.** In the feature workspace:
 - the **Reviewer** (`reviewer` brief, Codex, its own agent window): the goal, the plan, review against `origin/<base>`;
-- the **UI tester** (`ui_tester` brief, Terra), only if there were UI tasks: the goal and the screens touched.
+- the **UI tester** (`ui_tester` brief, Terra), only if there were UI tasks. Give it the goal, the screens touched and each platform to test (`macos`, `ios`, or `web`).
 
-Their first line is the verdict: `REVIEW: PASS` / `REVIEW: CHANGES`, `UI TEST: PASS` / `UI TEST: SERIOUS`.
+The reviewer returns `REVIEW: PASS` or `REVIEW: CHANGES` on its first line.
+For the UI tester, read the first line as the overall `VERDICT:` and check
+its second line, `PLATFORMS:`, for a verdict for every requested platform.
+Treat a missing or unreadable overall verdict, or any requested platform
+with a missing or unreadable verdict, as INCOMPLETE coverage. Act on any
+SERIOUS findings through the fix loop.
 
-**3.8 Fix loop.** If either is not a pass: create (or reuse) a **Fixer** (Codex, `developer` brief) in the feature workspace with every serious finding verbatim: "fix each at its root cause, then commit". Then run 3.7 again (send the same Reviewer and UI tester a follow-up). **At most 2 fix rounds.** After that, stop and ask the user: what keeps failing, and what you would do.
+**3.8 Fix loop.** For an INCOMPLETE UI test, including a missing or unreadable
+overall or requested platform verdict, tell the user what could not be
+verified and why. Ask whether to clear the blocker and re-test or explicitly
+approve shipping with incomplete UI coverage. Require a passing re-test or
+that approval before shipping.
+For a review of `CHANGES` or a UI test of `SERIOUS`, create (or
+reuse) a **Fixer** (Codex, `developer` brief) in the feature workspace with
+every serious finding verbatim: "fix each at its root cause, then commit".
+Then run 3.7 again (send the same Reviewer and UI tester a follow-up).
+**At most 2 fix rounds.** After that, stop and tell the user what keeps failing
+and what you would do.
 
 **3.9 Ship.** Section 4.
 
@@ -77,13 +92,14 @@ Never merge, push or force-push by other means.
 
 ## 5. Quick-fix flow
 
-Follow the `quick-fix` skill (installed next to this one). It is the same flow, also usable on its own.
+Follow the `quick-fix` skill (installed next to this one). The quick-fix flow runs code review and CI without the UI tester, and can also be used on its own.
 
 ## 6. Rules for you
 
 - You never write code or edit project files. If something must change, an agent does it.
 - A developer saying "tests pass" is a claim. The reviewer and CI are the checks; the merge script is the gate.
 - Everything a subagent needs goes in its prompt: it cannot see this conversation.
+- Only you report to the user; every role brief tells the subagent not to send messages.
 - Demo or sample data only, in every brief. Nothing real is opened, changed, paid or deleted.
 - Do not start more than 6 agents at once; queue the rest.
 - When an agent asks for permission or is stuck, tell the user in one line with your recommendation; do not answer permission prompts on the user's behalf.

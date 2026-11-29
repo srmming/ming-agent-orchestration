@@ -41,13 +41,17 @@ flowchart TD
   mu --> slim["减负：看哪些代码能删<br/>Opus 5.5 · 中"]:::claude
 
   slim --> review["审核（单独窗口）<br/>Codex GPT-6.2 Sol · 高 · 快速 · 只读"]:::codex
-  slim --> uitest["界面测试员：像用户一样点每个界面<br/>GPT-6.1 Terra · 高 · 快速<br/>问题截图标注 → HTML 报告"]:::codex
+  slim -- "界面有改动" --> uitest["界面测试员：按用户任务点每个界面，3 秒看懂测试<br/>GPT-6.1 Terra · 高 · 快速<br/>通过 / 严重 / 没测全 → HTML 报告"]:::codex
   review -- "不过（最多 2 轮）" --> fixf["按问题修改<br/>Codex GPT-6.2 Sol"]:::codex
   uitest -- "严重问题（最多 2 轮）" --> fixf
   fixf --> review
   fixf --> uitest
-  review --> pr
-  uitest --> pr["提 PR"]:::script
+  review -- 通过 --> ready["审核通过，界面测试通过、获准或无需测试"]:::claude
+  uitest -- 通过 --> ready
+  uitest -- "没测全或没有有效结论" --> uiDecision["问你要重测还是同意上线"]:::you
+  uiDecision -- "重测" --> uitest
+  uiDecision -- "同意上线" --> ready
+  ready --> pr["提 PR"]:::script
   review -. "2 轮还不过" .-> stuck["停下问你"]:::you
 
   pr --> ci["等 CI 检查<br/>脚本每 2 分钟看一次"]:::script
@@ -61,6 +65,8 @@ flowchart TD
 ```
 
 ## 二、快修（短流程）
+
+快修会跑代码审核和 CI，不派界面测试员。
 
 ```mermaid
 flowchart LR
@@ -102,12 +108,12 @@ flowchart LR
 | `skills/ming-orchestration/references/roles/` | 每个 agent 拿到的角色说明 |
 | `skills/ming-orchestration/scripts/` | `open-pr.sh`、`wait-ci.sh`、`merge-pr.sh`：第一行就是结论 |
 | `skills/quick-fix/` | 快修单独一个技能：Codex 改、Codex 审、提 PR、等 CI、合并 |
-| `skills/ui-tester/` | 界面测试员技能，附 `make_report.py`（生成带标注、可单独发送的 HTML 报告） |
+| `skills/ui-tester/` | 界面测试员技能：先查权限，以新用户身份做常见任务，每个界面写「3 秒看不看得懂」；附 `make_report.py`（生成带标注、可单独发送的 HTML 报告，并给出结论 PASS / SERIOUS / INCOMPLETE） |
 | `docs/flowchart.html` | 流程图，中英切换 |
 
 ## 安装
 
-需要：[Paseo](https://paseo.sh)，`claude`、`codex`、`devin` 都已登录；`gh` 已登录；Python 3。
+需要：[Paseo](https://paseo.sh)，`claude`、`codex`、`devin` 都已登录；`gh` 已登录；Python 3.9+。
 
 ```bash
 git clone https://github.com/srmming/ming-agent-orchestration
@@ -124,14 +130,14 @@ cd ming-agent-orchestration
 - 说**「负责人模式」**（或「用 ming 编排」）。随便构思，负责人只记任务，不动手。
 - 说**「开始做」**就开工。它自己判断走简单还是复杂流程，并告诉你。
 - 说**「快修：改什么」**或输入 `/quick-fix` 走短流程，不进负责人模式也能用。
-- 只有真要你决定的事、修了两轮还不过、合并被拒，它才停下来问你。
+- 必跑的界面测试没测全、修了两轮还不过、合并被拒，或有其他需要你决定的事时，负责人会停下来问你。
 - **单独叫界面测试员**：在任何 Claude Code 或 Codex 对话里说「像用户一样把这个 app 每个界面点一遍」。报告放在 `~/ui-test-reports/`。
 
 ## 已知限制
 
 - 步骤顺序靠负责人照技能执行，没有插件强制。硬检查交给脚本：没有提交不开 PR，CI 不全绿不合并。
 - 并行是按任务并行：每个任务一个 worktree 和分支，最后由合并 agent 合到一起。界面任务要等后端分支合完才开始。
-- 要真点 Mac 上的 app，得有人开一次「屏幕录制」和「辅助功能」权限。没开时，界面测试员会写明哪些没测到。
+- 在 Mac 上操作真实窗口需要打开「屏幕录制」和「辅助功能」权限。Xcode 界面自动化可提供脚本交互。界面交互没测全，或测试结论缺失、无法读取时，负责人会请你选择重测，或明确同意上线。
 - 仓库规则要求人工批准时，合并会被拒，负责人会告诉你。
 
 ## 许可

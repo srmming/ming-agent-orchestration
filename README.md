@@ -41,13 +41,17 @@ flowchart TD
   mu --> slim["Slimmer: what code can be removed<br/>Opus 5.5 · medium"]:::claude
 
   slim --> review["Reviewer (own window)<br/>Codex GPT-6.2 Sol · high · fast · read-only"]:::codex
-  slim --> uitest["UI tester: uses every screen like a user<br/>GPT-6.1 Terra · high · fast<br/>annotated screenshots → HTML report"]:::codex
+  slim -- "UI changed" --> uitest["UI tester: user tasks + every screen, 3-second user view<br/>GPT-6.1 Terra · high · fast<br/>PASS / SERIOUS / INCOMPLETE → HTML report"]:::codex
   review -- "fail (max 2 rounds)" --> fixf["Fix the findings<br/>Codex GPT-6.2 Sol"]:::codex
   uitest -- "serious issue (max 2 rounds)" --> fixf
   fixf --> review
   fixf --> uitest
-  review --> pr
-  uitest --> pr["Open PR"]:::script
+  review -- PASS --> ready["Review passed and UI test passed, approved or skipped"]:::claude
+  uitest -- PASS --> ready
+  uitest -- "INCOMPLETE or missing verdict" --> uiDecision["Ask you to re-test or approve shipping"]:::you
+  uiDecision -- "re-test" --> uitest
+  uiDecision -- "approved" --> ready
+  ready --> pr["Open PR"]:::script
   review -. "still failing after 2" .-> stuck["Stop and ask you"]:::you
 
   pr --> ci["Wait for CI checks<br/>polled every 2 min"]:::script
@@ -61,6 +65,8 @@ flowchart TD
 ```
 
 ## 2. Quick fix (short flow)
+
+Quick fixes run code review and CI without a UI tester.
 
 ```mermaid
 flowchart LR
@@ -102,12 +108,12 @@ Colors: red = waits for you · grey = script, no AI · blue = Codex · beige = C
 | `skills/ming-orchestration/references/roles/` | The brief each agent gets as its system prompt |
 | `skills/ming-orchestration/scripts/` | `open-pr.sh`, `wait-ci.sh`, `merge-pr.sh`: first line is the verdict |
 | `skills/quick-fix/` | Quick fix as its own skill: Codex fixes, Codex reviews, PR, CI, merge |
-| `skills/ui-tester/` | The UI tester as a standalone skill, with `make_report.py` (annotated, self-contained HTML report) |
+| `skills/ui-tester/` | The UI tester as a standalone skill: permission preflight, newcomer tasks, a 3-second user view per screen, and `make_report.py` (self-contained annotated HTML report; computes PASS, SERIOUS or INCOMPLETE) |
 | `docs/flowchart.html` | The flowchart, English / 简体中文 |
 
 ## Install
 
-Requirements: [Paseo](https://paseo.sh) with the `claude`, `codex` and `devin` providers signed in, `gh` signed in, Python 3.
+Requirements: [Paseo](https://paseo.sh) with the `claude`, `codex` and `devin` providers signed in, `gh` signed in, Python 3.9+.
 
 ```bash
 git clone https://github.com/srmming/ming-agent-orchestration
@@ -124,14 +130,14 @@ In an agent conversation running inside Paseo (so it has Paseo's tools), in your
 - Say **"lead mode"** (or 负责人模式 / 用 ming 编排). Brainstorm freely: the lead records tasks and does not build.
 - Say **"start"** (or 开始做) to build. It picks the simple or complex feature flow and tells you which.
 - Say **"quick fix: …"** (or 快修：…), or type `/quick-fix`, for a small change. It works with or without lead mode.
-- It stops and asks you only for real decisions, when a fix loop fails twice, or when a merge is refused.
+- It stops and asks you when a required UI test is incomplete, a fix loop fails twice, a merge is refused, or another decision needs your input.
 - **UI tester on its own**: in any Claude Code or Codex session, ask "test every screen of this app like a user" (or 像用户一样点一遍). The report lands in `~/ui-test-reports/`.
 
 ## Known limits
 
 - The lead follows the skill's rules; no plugin enforces the order of steps. The scripts are the hard checks: no PR without commits, no merge unless every CI check is green.
 - Parallel work is per task: each task gets its own worktree and branch, then an integrator merges them. UI tasks start after the backend branches are merged.
-- Driving a macOS app needs Screen Recording and Accessibility permission, granted once by a human. Without them the UI tester says what it could not test.
+- Real-window macOS testing requires Screen Recording and Accessibility permission. Xcode UI automation may provide scripted access. A UI test with incomplete interaction coverage or a missing or unreadable verdict goes to you for a re-test or explicit approval to ship.
 - A repository rule that requires human approval stops the merge; the lead tells you.
 
 ## License
