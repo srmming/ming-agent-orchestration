@@ -12,9 +12,9 @@ level, demo data proof and access note can be shared or keyed by platform.
 Report metadata: app, build, commit, tested_at, legacy platforms, mode, summary,
 access_note. Coverage rows: screen, look, interact, states, variants, note,
 evidence (paths to screenshots or videos captured after interaction).
-Task rows: task, result (done/stuck/failed), steps (count), note, screenshot.
+Task rows: platform, task, result (done/stuck/failed), steps (count), note, screenshot.
 User view rows: screen, first_glance, actual, understood, next_step_clear,
-confusing (list), suggestion, screenshot.
+confusing (list), suggestion, screenshot, platform.
 Findings: severity (serious/minor/suggestion), status (new/still/fixed),
 basis (universal/goal/standard/design/previous), screen, title, steps (list),
 expected, actual, repro_count, screenshot, video, boxes. Each box has x, y,
@@ -23,7 +23,7 @@ Screens checked: screens (name, screenshot, ok, note), not_tested (list).
 """
 import base64
 from collections import defaultdict
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 import hashlib
 import html
 import json
@@ -79,17 +79,54 @@ class PlatformResult:
     total: int
 
 
+@dataclass
+class ScreenCoverage:
+    platform: Optional[str]
+    name: str
+    rows: list = field(default_factory=list)
+    evidence: dict = field(default_factory=dict)
+    status: str = "not clicked"
+
+
+@dataclass
+class Report:
+    findings: list
+    finding_issues: list
+    coverage: list
+    coverage_issues: list
+    reused_evidence: set
+    platforms: list
+    results: dict
+    verdict: str
+    reason: str
+
+
 def esc(value) -> str:
     return html.escape("" if value is None else str(value))
 
 
-def rows(record, key, item_type) -> list:
+def entries(record, key, item_type) -> tuple[list, list]:
     items = record.get(key)
     if items is None:
-        return []
-    if not isinstance(items, list) or any(not isinstance(item, item_type) for item in items):
-        raise ValueError(f"{key} must be a list of {item_type.__name__} values")
-    return items
+        return [], []
+    if not isinstance(items, list):
+        return [], [f"{key} must be a list of {item_type.__name__} values"]
+    values, problems = [], []
+    for index, item in enumerate(items):
+        if isinstance(item, item_type):
+            values.append(item)
+        else:
+            problems.append(f"{key}[{index}] must be a {item_type.__name__} value")
+    return values, problems
+
+
+def placeholder(warnings, problem):
+    warnings.append(problem)
+    return f'<p class="missing">{esc(problem)}</p>'
+
+
+def placeholders(warnings, problems):
+    return "".join(placeholder(warnings, problem) for problem in problems)
 
 
 def finding_status(finding) -> str:
@@ -202,21 +239,28 @@ def media_file(base: Path, value: str, missing: str):
     try:
         path = path_in_report(base, value)
         if path is None:
-            return None, f'<p class="missing">{OUTSIDE_REPORT}</p>'
+            return None, OUTSIDE_REPORT
         if path.is_file():
             return path, ""
     except (OSError, RuntimeError, ValueError):
         pass
-    return None, f'<p class="missing">{missing} · {esc(value)}</p>'
+    return None, f"{missing} · {value}"
 
 
 def mime_type(path: Path) -> str:
     return mimetypes.guess_type(path.name)[0] or ""
 
 
-def image(path: Path, boxes=(), color="#5f6368") -> str:
+def image(path: Path, warnings, boxes=(), color="#5f6368") -> str:
     mime = mime_type(path) or "image/png"
-    src = f"data:{mime};base64,{base64.b64encode(path.read_bytes()).decode('ascii')}"
+    try:
+        data = path.read_bytes()
+    except OSError:
+        data = b""
+    signature = IMAGE_SIGNATURES.get(path.suffix.lower(), b"")
+    if not data or not data.startswith(signature) or not mime.startswith("image/"):
+        return placeholder(warnings, f"截图无法读取 / Screenshot unreadable · {path.name}")
+    src = f"data:{mime};base64,{base64.b64encode(data).decode('ascii')}"
     marks = []
     for i, box in enumerate(boxes, 1):
         try:
@@ -231,11 +275,11 @@ def image(path: Path, boxes=(), color="#5f6368") -> str:
     return f'<div class="shot"><img src="{esc(src)}" alt="截图 / Screenshot">{"".join(marks)}</div>'
 
 
-def shot(base: Path, rel: str, boxes=(), color="#5f6368") -> str:
-    if not rel:
+def shot(base: Path, rel: str, warnings, boxes=(), color="#5f6368") -> str:
+    if rel is None or rel == "":
         return ""
     path, message = media_file(base, rel, "截图缺失 / Screenshot not found")
-    return image(path, boxes, color) if path else message
+    return image(path, warnings, boxes, color) if path else placeholder(warnings, message)
 
 
 def checkmark(value) -> str:
@@ -262,12 +306,12 @@ def valid_media_header(file, suffix: str) -> bool:
     return False
 
 
-def finding_video(base: Path, value: str) -> str:
+def finding_video(base: Path, value: str, warnings) -> str:
     if not value:
         return ""
     path, message = media_file(base, value, "录像缺失 / Video not found")
     if path is None:
-        return message
+        return placeholder(warnings, message)
     suffix = path.suffix.lower()
     if suffix in (*VIDEO_SUFFIXES, ".webm"):
         try:
@@ -276,7 +320,7 @@ def finding_video(base: Path, value: str) -> str:
                     return video_link(base, path)
         except OSError:
             pass
-    return '<p class="missing">Invalid video file</p>'
+    return placeholder(warnings, f"Invalid video file · {path.name}")
 
 
 def evidence_digest(path):
@@ -296,33 +340,34 @@ def evidence_digest(path):
         return None
 
 
-def interaction_evidence(base: Path, values) -> tuple[bool, set, str]:
-    if not isinstance(values, list) or not values:
-        return False, set(), ""
+def interaction_evidence(base: Path, values) -> tuple[set, dict, bool]:
+    if values is None or values == []:
+        return set(), {}, False
+    if not isinstance(values, list):
+        return set(), {"": (None, "evidence must be a list of paths", None)}, False
+    digests, sources = set(), {}
     valid = True
-    digests = set()
-    sources = []
     for value in values:
         path, message = media_file(base, value, "凭据缺失 / Evidence not found")
         digest = evidence_digest(path) if path else None
         if digest is None:
             valid = False
-            sources.append(message or '<p class="missing">Invalid evidence media type</p>')
+            problem = message or f"Invalid evidence media type · {path.name}"
+            sources[str(value)] = (None, problem, None)
         else:
             digests.add(digest)
-            if path.suffix.lower() in IMAGE_SIGNATURES:
-                sources.append(image(path))
-            else:
-                sources.append(video_link(base, path))
-    return valid, digests, "".join(sources)
+            sources[str(value)] = (path, "", digest)
+    return digests, sources, valid
 
 
-def finding_card(base, finding, platform) -> str:
+def finding_card(base, finding, platform, warnings) -> str:
     name, color = SEVERITY.get(finding.get("severity"), ("备注 / Note", "#5f6368"))
     status = finding_status(finding)
     basis = finding.get("basis")
     repro = finding.get("repro_count")
-    steps = "".join(f"<li>{esc(step)}</li>" for step in rows(finding, "steps", str))
+    step_rows, step_problems = entries(finding, "steps", str)
+    boxes, box_problems = entries(finding, "boxes", dict)
+    steps = "".join(f"<li>{esc(step)}</li>" for step in step_rows)
     return f"""
 <article class="card" style="border-left-color:{color}">
   <header><span class="sev" style="background:{color}">{name}</span>
@@ -332,10 +377,12 @@ def finding_card(base, finding, platform) -> str:
   {f"<p><b>依据 / Basis</b> {esc(BASIS.get(basis, basis))}</p>" if basis else ""}
   {f"<p><b>复现次数 / Repro count</b> {esc(repro)}</p>" if repro is not None else ""}
   {f'<ol class="steps">{steps}</ol>' if steps else ""}
+  {placeholders(warnings, step_problems)}
   <p><b>预期 / Expected</b> {esc(finding.get('expected'))}</p>
   <p><b>实际 / Actual</b> {esc(finding.get('actual'))}</p>
-  {finding_video(base, finding.get('video'))}
-  {shot(base, finding.get('screenshot'), rows(finding, 'boxes', dict), color)}
+  {finding_video(base, finding.get('video'), warnings)}
+  {shot(base, finding.get('screenshot'), warnings, boxes, color)}
+  {placeholders(warnings, box_problems)}
 </article>"""
 
 
@@ -348,40 +395,67 @@ def report_platforms(value) -> tuple[list, list]:
 
 def coverage_summary(base, coverage, platforms):
     screens_by_digest = defaultdict(set)
+    groups = {}
     inspected = []
     for row, platform in zip(coverage, platforms):
         screen = row.get("screen")
         screen = screen.strip() if isinstance(screen, str) else ""
         claimed = row.get("interact") is True
-        valid, digests, evidence_html = interaction_evidence(base, row.get("evidence"))
-        identity = (platform, screen)
+        digests, sources, valid = interaction_evidence(base, row.get("evidence"))
+        identity = (platform, screen.casefold())
+        if identity not in groups:
+            groups[identity] = ScreenCoverage(platform, screen)
+        group = groups[identity]
+        group.rows.append(row)
+        group.evidence.update(sources)
         if claimed and screen:
             for digest in digests:
                 screens_by_digest[digest].add(identity)
-        inspected.append((row, platform, claimed, valid and bool(screen), digests, evidence_html))
+        inspected.append((group, claimed, valid and bool(screen), digests))
 
     reused = {digest for digest, screens in screens_by_digest.items() if len(screens) > 1}
-    interactions = defaultdict(list)
-    coverage_rows = []
-    for row, platform, claimed, valid, digests, evidence_html in inspected:
+    status_rank = ("not clicked", "invalid", "reused", "clicked")
+    for group, claimed, valid, digests in inspected:
         if not claimed:
             status = "not clicked"
         elif digests & reused:
             status = "reused"
-            evidence_html += '<p class="missing">Reused interaction evidence</p>'
         elif not valid:
             status = "invalid"
         else:
             status = "clicked"
-        interactions[platform].append(status)
+        if status_rank.index(status) > status_rank.index(group.status):
+            group.status = status
+    return list(groups.values()), reused
+
+
+def render_coverage(base, coverage, reused, problems, warnings):
+    coverage_rows = []
+    for group in coverage:
+        visible = tuple(any(row.get(key) is True for row in group.rows)
+                        for key in ("look", "states", "variants"))
         checks = "".join(f"<td>{checkmark(value)}</td>" for value in (
-            row.get("look"), status == "clicked", row.get("states"), row.get("variants"),
+            visible[0], group.status == "clicked", visible[1], visible[2],
         ))
+        notes = dict.fromkeys(str(row["note"]) for row in group.rows if row.get("note"))
+        evidence = []
+        for path, problem, digest in group.evidence.values():
+            if problem:
+                evidence.append(placeholder(warnings, problem))
+            elif digest in reused:
+                evidence.append(placeholder(warnings, "Reused interaction evidence"))
+            elif path.suffix.lower() in IMAGE_SIGNATURES:
+                evidence.append(image(path, warnings))
+            else:
+                evidence.append(video_link(base, path))
         coverage_rows.append(
-            f"<tr><th scope='row'>{esc(row.get('screen'))}</th>{checks}"
-            f"<td>{esc(row.get('note'))}</td><td>{evidence_html}</td><td>{esc(platform)}</td></tr>"
+            f"<tr><th scope='row'>{esc(group.name)}</th>{checks}"
+            f"<td>{'<br>'.join(esc(note) for note in notes)}</td>"
+            f"<td>{''.join(evidence)}</td><td>{esc(group.platform)}</td></tr>"
         )
-    return interactions, coverage_rows
+    for problem in problems:
+        coverage_rows.append(f'<tr><td colspan="8">{placeholder(warnings, problem)}</td></tr>')
+    return "".join(coverage_rows)
 
 
 def overall_result(results, blockers, unassigned_serious):
@@ -413,54 +487,72 @@ def access_details(data, platform, result, show_platform):
 {note}"""
 
 
-def task_card(base, task) -> str:
+def platform_chip(platform):
+    return f'<span class="chip">{esc(platform)}</span>' if platform else ""
+
+
+def task_card(base, task, platform, warnings) -> str:
     result = task.get("result")
     steps = task.get("steps")
     return f"""
 <article class="card">
   <header><b>{esc(task.get('task'))}</b>
+    {platform_chip(platform)}
     <span class="chip">{esc(TASK_RESULT.get(result, result)) or "未记录 / Unrecorded"}</span></header>
   {f"<p><b>步数 / Steps</b> {esc(steps)}</p>" if steps is not None else ""}
   <p>{esc(task.get('note'))}</p>
-  {shot(base, task.get('screenshot'))}
+  {shot(base, task.get('screenshot'), warnings)}
 </article>"""
 
 
-def user_view_card(base, view) -> str:
-    chips = "".join(f'<span class="chip">{esc(word)}</span>' for word in rows(view, "confusing", str))
+def user_view_card(base, view, platform, warnings) -> str:
+    confusing, problems = entries(view, "confusing", str)
+    chips = "".join(f'<span class="chip">{esc(word)}</span>' for word in confusing)
     return f"""
 <article class="card">
-  <header><b>{esc(view.get('screen'))}</b></header>
+  <header><b>{esc(view.get('screen'))}</b> {platform_chip(platform)}</header>
   <p><b>第一印象 / First glance</b> {esc(view.get('first_glance'))}</p>
   <p><b>实际用途 / Actual purpose</b> {esc(view.get('actual'))}</p>
   <p><b>看得懂 / Understood</b> {checkmark(view.get('understood'))}
      <b>下一步明确 / Next step clear</b> {checkmark(view.get('next_step_clear'))}</p>
   {f"<p><b>困惑用语 / Confusing words</b> {chips}</p>" if chips else ""}
   <p><b>建议 / Suggestion</b> {esc(view.get('suggestion'))}</p>
-  {shot(base, view.get('screenshot'))}
+  {shot(base, view.get('screenshot'), warnings)}
+  {placeholders(warnings, problems)}
 </article>"""
 
 
-def build(report_dir: Path) -> tuple[Path, str, str]:
-    data = json.loads((report_dir / "findings.json").read_text(encoding="utf-8"))
-    if not isinstance(data, dict):
-        raise ValueError("expected a JSON object")
-    order = {severity: rank for rank, severity in enumerate(SEVERITY)}
-    findings = sorted(rows(data, "findings", dict), key=lambda f: order.get(f.get("severity"), len(order)))
-    coverage = rows(data, "coverage", dict)
-    base = report_dir.resolve()
+def assigned_platform(row, platforms, default=None):
+    value = row.get("platform", default)
+    return value if value in platforms else None
+
+
+def evaluate(base: Path, data: dict) -> Report:
+    findings, finding_issues = entries(data, "findings", dict)
+    if finding_issues and not findings:
+        candidate = data.get("findings")
+        if isinstance(candidate, dict) and serious_count([candidate]):
+            findings = [candidate]
+        else:
+            raise ValueError(finding_issues[0])
+    coverage_rows, coverage_issues = entries(data, "coverage", dict)
     declared = data.get("platform")
     platforms, blockers = report_platforms(declared)
     default = declared if declared in PLATFORMS else None
-
-    def assigned_platform(row):
-        value = row.get("platform", default)
-        return value if value in platforms else None
+    if finding_issues:
+        blockers.append("malformed findings")
+    if coverage_issues:
+        blockers.append("malformed coverage")
 
     findings_by_platform = defaultdict(list)
     for finding in findings:
-        findings_by_platform[assigned_platform(finding)].append(finding)
-    interactions, coverage_rows = coverage_summary(base, coverage, map(assigned_platform, coverage))
+        findings_by_platform[assigned_platform(finding, platforms, default)].append(finding)
+    coverage, reused = coverage_summary(
+        base, coverage_rows, (assigned_platform(row, platforms, default) for row in coverage_rows),
+    )
+    interactions = defaultdict(list)
+    for screen in coverage:
+        interactions[screen.platform].append(screen.status)
     preflight_error = ""
     try:
         preflight = read_preflight(base)
@@ -483,7 +575,94 @@ def build(report_dir: Path) -> tuple[Path, str, str]:
                                       preflight, preflight_error, blockers)
         results = {None: fallback}
         result, reason = fallback.verdict, fallback.reason
+    return Report(findings, finding_issues, coverage, coverage_issues, reused,
+                  platforms, results, result, reason)
 
+
+def render_cards(records, key, problems, warnings, render):
+    cards = [placeholders(warnings, problems)]
+    for record in records:
+        try:
+            cards.append(render(record))
+        except (OSError, TypeError, ValueError, RuntimeError) as error:
+            cards.append(placeholder(warnings, f"Could not render {key} entry: {error}"))
+    return "".join(cards)
+
+
+def screen_card(base, screen, warnings):
+    return (
+        f'<figure class="thumb">{shot(base, screen.get("screenshot"), warnings)}'
+        f'<figcaption>{checkmark(screen.get("ok"))} {esc(screen.get("name"))}'
+        f'<br><small>{esc(screen.get("note"))}</small></figcaption></figure>'
+    )
+
+
+def complete_array_entries(text, decoder):
+    while text:
+        try:
+            item, end = decoder.raw_decode(text)
+        except json.JSONDecodeError:
+            break
+        yield item
+        text = text[end:].lstrip()
+        if not text.startswith(","):
+            break
+        text = text[1:].lstrip()
+
+
+def recover_report_prefix(text):
+    # Read only complete values from the start of the document. Inside a
+    # damaged findings array, a complete earlier record can still be serious.
+    decoder = json.JSONDecoder()
+    data = {}
+    text = text.lstrip()
+    if not text.startswith("{"):
+        return data
+    text = text[1:].lstrip()
+    while text:
+        try:
+            key, end = decoder.raw_decode(text)
+        except json.JSONDecodeError:
+            break
+        separator = text[end:].lstrip()
+        if not isinstance(key, str) or not separator.startswith(":"):
+            break
+        value = separator[1:].lstrip()
+        try:
+            data[key], end = decoder.raw_decode(value)
+        except json.JSONDecodeError:
+            if key == "findings" and value.startswith("["):
+                data[key] = list(complete_array_entries(value[1:].lstrip(), decoder))
+            break
+        text = value[end:].lstrip()
+        if not text.startswith(","):
+            break
+        text = text[1:].lstrip()
+    return data
+
+
+def load_report_data(report_dir):
+    source = (report_dir / "findings.json").read_text(encoding="utf-8")
+    problems = []
+    try:
+        data = json.loads(source)
+    except json.JSONDecodeError as error:
+        data = recover_report_prefix(source)
+        partial = data.get("findings")
+        candidates = partial if isinstance(partial, list) else [partial]
+        if not serious_count(finding for finding in candidates if isinstance(finding, dict)):
+            raise
+        problems.append(f"findings.json is invalid JSON · {error}")
+    if not isinstance(data, dict):
+        raise ValueError("expected a JSON object")
+    return data, problems
+
+
+def render_report(base: Path, data: dict, report: Report, warnings) -> str:
+    results = report.results
+    result, reason = report.verdict, report.reason
+    order = {severity: rank for rank, severity in enumerate(SEVERITY)}
+    findings = sorted(report.findings, key=lambda f: order.get(str(f.get("severity")), len(order)))
     if len(results) == 1:
         only_result = next(iter(results.values()))
         access_summary = f", access level {only_result.level or '?'}"
@@ -500,25 +679,35 @@ def build(report_dir: Path) -> tuple[Path, str, str]:
         for severity, (name, color) in SEVERITY.items()
     )
     meta = [data.get(key) for key in ("tested_at", "build", "commit", "mode")]
-    meta.extend(platforms)
-    meta.extend(rows(data, "platforms", str))
+    legacy_platforms, legacy_problems = entries(data, "platforms", str)
+    meta.extend(report.platforms)
+    meta.extend(legacy_platforms)
     metadata = " · ".join(esc(value) for value in meta if value)
 
-    tasks = "".join(task_card(base, task) for task in rows(data, "tasks", dict))
-    views = sorted(rows(data, "user_views", dict), key=lambda view: view.get("understood") is True)
-    views_html = "".join(user_view_card(base, view) for view in views)
-    finding_cards = "".join(finding_card(base, finding, assigned_platform(finding)) for finding in findings)
-    screens = []
-    for screen in rows(data, "screens", dict):
-        screens.append(
-            f'<figure class="thumb">{shot(base, screen.get("screenshot"))}'
-            f'<figcaption>{checkmark(screen.get("ok"))} {esc(screen.get("name"))}'
-            f'<br><small>{esc(screen.get("note"))}</small></figcaption></figure>'
-        )
-    not_tested = "".join(f"<li>{esc(item)}</li>" for item in rows(data, "not_tested", str))
+    coverage_rows = render_coverage(base, report.coverage, report.reused_evidence,
+                                    report.coverage_issues, warnings)
+    card_platforms = report.platforms if len(report.platforms) > 1 else []
+    task_rows, task_problems = entries(data, "tasks", dict)
+    tasks = render_cards(task_rows, "tasks", task_problems, warnings, lambda task: task_card(
+        base, task, assigned_platform(task, card_platforms), warnings,
+    ))
+    view_rows, view_problems = entries(data, "user_views", dict)
+    views = sorted(view_rows, key=lambda view: view.get("understood") is True)
+    views_html = render_cards(views, "user_views", view_problems, warnings, lambda view: user_view_card(
+        base, view, assigned_platform(view, card_platforms), warnings,
+    ))
+    finding_cards = render_cards(findings, "findings", report.finding_issues, warnings,
+                                 lambda finding: finding_card(
+        base, finding, assigned_platform(finding, report.platforms), warnings,
+    ))
+    screen_rows, screen_problems = entries(data, "screens", dict)
+    screens = render_cards(screen_rows, "screens", screen_problems, warnings,
+                           lambda screen: screen_card(base, screen, warnings))
+    not_tested_rows, not_tested_problems = entries(data, "not_tested", str)
+    not_tested = "".join(f"<li>{esc(item)}</li>" for item in not_tested_rows)
     empty = "<p>未记录 / None recorded</p>"
 
-    page = f"""<!doctype html>
+    return f"""<!doctype html>
 <html lang="zh-CN"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>界面测试 / UI test · {esc(data.get('app'))}</title>
@@ -545,9 +734,10 @@ thead th{{background:#e9eaec}} .yes{{color:#146c43}} .no{{color:#b42318}}
 </style></head><body>
 <h1>界面测试 / UI test · {esc(data.get('app'))}</h1>
 <div class="meta">{metadata}</div>
+{placeholders(warnings, legacy_problems)}
 <section class="verdict {result.lower()}" aria-label="结论 / Verdict">
   <p><strong>{VERDICT_LABEL[result]} / {result}</strong> · {esc(reason)}</p>
-  <p><b>覆盖 / Coverage</b> · clicked {clicked} of {len(coverage)} screens{access_summary}</p>
+  <p><b>覆盖 / Coverage</b> · clicked {clicked} of {len(report.coverage)} screens{access_summary}</p>
   <p><b>主要发现 / Top findings</b> · {top_titles or "无 / None"}</p>
 </section>
 <p>{esc(data.get('summary'))}</p>
@@ -558,37 +748,54 @@ thead th{{background:#e9eaec}} .yes{{color:#146c43}} .no{{color:#b42318}}
 <thead><tr><th scope="col">界面 / Screen</th><th scope="col">查看 / Look</th><th scope="col">交互 / Interact</th>
 <th scope="col">状态 / States</th><th scope="col">变体 / Variants</th><th scope="col">备注 / Note</th>
 <th scope="col">交互凭据 / Interaction evidence</th><th scope="col">平台 / Platform</th></tr></thead>
-<tbody>{"".join(coverage_rows) or '<tr><td colspan="8">未记录 / None recorded</td></tr>'}</tbody>
+<tbody>{coverage_rows or '<tr><td colspan="8">未记录 / None recorded</td></tr>'}</tbody>
 </table></div>
 <h2>用户任务 / User tasks</h2>
 {tasks or empty}
 <h2>用户看法 / User view</h2>
 {views_html or empty}
 <h2>发现 / Findings</h2>
-{f"<p>{counts}</p>{finding_cards}" if findings else "<p>无发现 / No findings</p>"}
+{f"<p>{counts}</p>{finding_cards}" if finding_cards else "<p>无发现 / No findings</p>"}
 <h2>已检查界面 / Screens checked</h2>
-<div class="thumbs">{"".join(screens) or empty}</div>
+<div class="thumbs">{screens or empty}</div>
 <h2>未测试 / Not tested</h2>
 {f"<ul>{not_tested}</ul>" if not_tested else empty}
+{placeholders(warnings, not_tested_problems)}
 </body></html>"""
-    out = report_dir / "report.html"
-    out.write_text(page, encoding="utf-8")
-    platform_line = " ".join(f"{name}={results[name].verdict}" for name in platforms)
-    return out, f"VERDICT: {result} - {reason}", f"PLATFORMS: {platform_line}".rstrip()
 
 
 def main() -> int:
     if len(sys.argv) != 2:
         print("Usage: python3 make_report.py <report-dir>", file=sys.stderr)
         return 2
+    report_dir = Path(sys.argv[1]).expanduser().absolute()
     try:
-        out, verdict_line, platform_line = build(Path(sys.argv[1]).expanduser())
+        data, input_problems = load_report_data(report_dir)
+        base = report_dir.resolve()
+        report = evaluate(base, data)
+        report.finding_issues.extend(input_problems)
     except (OSError, TypeError, ValueError) as error:
-        print(f"Could not build report from findings.json: {error}", file=sys.stderr)
+        print(f"Could not read verdict from findings.json: {error}", file=sys.stderr)
         return 2
-    print(verdict_line)
-    print(platform_line)
+
+    platform_line = " ".join(f"{name}={report.results[name].verdict}" for name in report.platforms)
+    print(f"VERDICT: {report.verdict} - {report.reason}", flush=True)
+    print(f"PLATFORMS: {platform_line}".rstrip(), flush=True)
+
+    warnings = []
+    out = report_dir / "report.html"
+    try:
+        page = render_report(base, data, report, warnings)
+        try:
+            out.write_text(page, encoding="utf-8", errors="xmlcharrefreplace")
+        except OSError as error:
+            warnings.append(f"Could not write report: {error}")
+    except Exception as error:
+        warnings.append(f"Could not render report: {error}")
     print(out)
+    if warnings:
+        summary = " / ".join(dict.fromkeys(" ".join(problem.split()) for problem in warnings))
+        print(f"RENDER WARNINGS: {summary}")
     return 0
 
 

@@ -68,12 +68,11 @@ class ReportTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         report = self.report_dir / "report.html"
         lines = result.stdout.splitlines()
-        self.assertTrue(lines[0].startswith("VERDICT:"))
-        if platforms is None:
-            self.assertEqual(lines[0], verdict)
-            self.assertEqual(lines[-1], str(report))
-        else:
-            self.assertEqual(lines, [verdict, f"PLATFORMS:{' ' + platforms if platforms else ''}", str(report)])
+        self.assertEqual(lines[0], verdict)
+        self.assertEqual(lines[2], str(report))
+        if platforms is not None:
+            self.assertEqual(lines[1], f"PLATFORMS:{' ' + platforms if platforms else ''}")
+        self.assertTrue(all(line.startswith("RENDER WARNINGS: ") for line in lines[3:]), lines)
         return report.read_text(encoding="utf-8")
 
     def test_fixture_verdicts(self):
@@ -279,7 +278,23 @@ class ReportTests(unittest.TestCase):
                 page = self.assert_incomplete("2 screens not clicked", "reused interaction evidence")
                 self.assertIn("clicked 0 of 2 screens", page)
         self.write_findings(dict(data, coverage=[coverage[0], dict(coverage[1], screen="Garden")]))
-        self.assert_report("VERDICT: PASS - all 2 screens clicked", "macos=PASS")
+        self.assert_report("VERDICT: PASS - all 1 screen clicked", "macos=PASS")
+
+    def test_duplicate_screen_rows_merge_before_counting_or_checking_reuse(self):
+        self.write_preflight()
+        data = self.interaction()
+        row = dict(data["coverage"][0], screen="Straße")
+        duplicate = dict(row, screen="  STRASSE  ", states=True, note="Checked empty state")
+        for other in (duplicate, dict(duplicate, evidence=["missing.png"]), dict(duplicate, interact=False)):
+            with self.subTest(other=other):
+                self.write_findings(dict(data, coverage=[other, row]))
+                page = self.assert_report("VERDICT: PASS - all 1 screen clicked", "macos=PASS")
+                self.assertIn("clicked 1 of 1 screens", page)
+                self.assertIn("Checked empty state", page)
+                self.assertEqual(page.count("<th scope='row'>"), 1)
+        self.write_findings(dict(data, coverage=[dict(row, interact=False),
+                                                dict(duplicate, evidence=["missing.png"])]))
+        self.assert_incomplete("1 screen not clicked")
 
     def test_finding_videos_require_supported_extension_and_signature(self):
         self.write_preflight()
@@ -438,8 +453,89 @@ class ReportTests(unittest.TestCase):
         self.assertIn("missing&lt;&amp;&quot;.png", page)
         self.assertNotIn("<img", page)
 
+    def test_serious_report_survives_unreadable_screenshot_and_malformed_optional_rows(self):
+        (self.report_dir / "broken.png").write_bytes(b"not a PNG")
+        self.write_findings({
+            "platform": "macos",
+            "findings": [{"severity": "serious", "status": "new", "title": "Crash on launch",
+                          "screenshot": "broken.png"}],
+            "user_views": [None, {"screen": "Launch", "first_glance": "A splash screen"}],
+            "tasks": [False, {"task": "Open the app", "result": "failed"}],
+            "screens": [{"name": "Launch"}, "malformed"],
+        })
+        page = self.assert_report("VERDICT: SERIOUS - 1 serious", "macos=SERIOUS")
+        for text in ("Crash on launch", "Screenshot unreadable", "A splash screen",
+                     "Open the app", "user_views[0]", "tasks[0]", "screens[1]"):
+            self.assertIn(text, page)
+        result = self.run_report()
+        lines = result.stdout.splitlines()
+        self.assertEqual(len(lines), 4, lines)
+        self.assertTrue(lines[3].startswith("RENDER WARNINGS: "), lines)
+        for item in ("broken.png", "user_views[0]", "tasks[0]", "screens[1]"):
+            self.assertIn(item, lines[3])
+
+    def test_write_failure_still_prints_both_verdict_lines_and_warning(self):
+        (self.report_dir / "report.html").mkdir()
+        self.write_findings({"platform": "macos", "findings": [{"severity": "serious", "status": "still"}]})
+        result = self.run_report()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        lines = result.stdout.splitlines()
+        self.assertEqual(lines[:3], [
+            "VERDICT: SERIOUS - 1 serious", "PLATFORMS: macos=SERIOUS",
+            str(self.report_dir / "report.html"),
+        ])
+        self.assertTrue(lines[3].startswith("RENDER WARNINGS: "), lines)
+        self.assertIn("Could not write report", lines[3])
+
+    def test_serious_finding_is_recovered_from_malformed_list(self):
+        self.write_findings({
+            "platform": "web",
+            "findings": [None, {"title": "Readable crash", "severity": "serious", "status": "new"}],
+        })
+        page = self.assert_report("VERDICT: SERIOUS - 1 serious", "web=SERIOUS")
+        self.assertIn("Readable crash", page)
+        self.assertIn("findings[0]", page)
+
+    def test_serious_finding_is_recovered_when_the_list_wrapper_is_missing(self):
+        self.write_findings({
+            "platform": "web",
+            "findings": {"title": "Readable crash", "severity": "serious", "status": "still"},
+        })
+        page = self.assert_report("VERDICT: SERIOUS - 1 serious", "web=SERIOUS")
+        self.assertIn("Readable crash", page)
+        self.assertIn("findings must be a list", page)
+
+    def test_serious_finding_is_recovered_from_a_truncated_document(self):
+        (self.report_dir / "findings.json").write_text(
+            '{"platform":"macos","findings":[{"severity":"serious","status":"new","title":"Crash on launch"},'
+            '{"severity":"minor","title":"truncated', encoding="utf-8",
+        )
+        page = self.assert_report("VERDICT: SERIOUS - 1 serious", "macos=SERIOUS")
+        self.assertIn("Crash on launch", page)
+        self.assertIn("findings.json is invalid JSON", page)
+
+    def test_malformed_coverage_reports_incomplete(self):
+        self.write_preflight()
+        data = self.interaction()
+        self.write_findings(dict(data, coverage=[None, *data["coverage"]]))
+        page = self.assert_incomplete("malformed coverage")
+        self.assertIn("coverage[0]", page)
+
+    def test_multi_platform_cards_label_user_views_and_tasks(self):
+        self.write_findings({
+            "platform": ["web", "ios"],
+            "tasks": [{"platform": "web", "task": "Open Dashboard"}],
+            "user_views": [{"platform": "ios", "screen": "Home screen"}],
+        })
+        result = self.run_report()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        page = (self.report_dir / "report.html").read_text()
+        for title, platform in (("Open Dashboard", "web"), ("Home screen", "ios")):
+            card = page.split(f"<b>{title}</b>", 1)[1].split("</article>", 1)[0]
+            self.assertIn(f'<span class="chip">{platform}</span>', card)
+
     def test_bad_input_exits_two_without_a_verdict(self):
-        for invalid in ("{ invalid json", "[]", '{"coverage": [null]}'):
+        for invalid in ("{ invalid json", "[]", '{"findings": [null]}'):
             with self.subTest(invalid=invalid):
                 (self.report_dir / "findings.json").write_text(invalid, encoding="utf-8")
                 result = self.run_report()

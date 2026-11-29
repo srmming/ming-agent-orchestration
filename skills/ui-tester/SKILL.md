@@ -65,7 +65,8 @@ before testing, for example after booting the simulator.
 
 In `findings.json`, set `platform` to `macos`, `ios`, or `web`. For a
 combined report, list the requested platforms (for example `["web", "ios"]`)
-and set the `platform` of each coverage row and finding to one of those names.
+and set the `platform` of each coverage row, finding, task and user view
+to one of those names.
 Record `access_level` as the integer for the access you actually used
 (1 real-window interaction, 2 scripted UI interaction, 3 static only).
 Use per-platform objects for `access_level`, `access_note` and
@@ -108,9 +109,10 @@ For every `interact: true` row, add `evidence` as a non-empty list of paths
 to PNG or JPEG screenshots or MP4 or MOV videos captured after interacting
 with that screen. Keep every file in the report directory. The script checks
 that every listed file is non-empty and has a matching media header. It
-compares content hashes and marks every row sharing evidence across different
-screens or platforms as unclicked. Give each covered screen a distinct name
-within its platform.
+compares content hashes and discounts evidence shared across different
+screens or platforms. Give each covered screen a distinct name within its
+platform. Duplicate screen names are merged after trimming and case folding.
+A screen is counted as clicked if any of its rows has valid evidence.
 Evidence checks catch mistakes, not fabrication; an honest tester is still required.
 
 ## 6. The 3-second test, on every screen
@@ -172,7 +174,8 @@ Build it:
 python3 scripts/make_report.py ~/ui-test-reports/<dir>
 ```
 
-The script prints the overall verdict, then platform verdicts, then the report path:
+The script prints the overall and platform verdicts before rendering the
+report. The third line is the report path:
 
 ```text
 VERDICT: INCOMPLETE - ios: access level 3
@@ -183,11 +186,13 @@ PLATFORMS: web=PASS ios=INCOMPLETE
 For each platform, any serious finding marked `new` or `still` produces
 SERIOUS. Otherwise PASS requires demo data proof, readable `preflight.json`
 with a level for that platform, an explicit integer `access_level` of 1 or 2
-after the cap, and non-empty coverage where every row has valid interaction
+after the cap, and non-empty coverage where every screen has valid interaction
 evidence. Missing a requirement produces INCOMPLETE. The overall verdict
 takes the most severe result (SERIOUS, then INCOMPLETE, then PASS), also
 accounting for missing or invalid platform tags.
 
+If the output includes `RENDER WARNINGS:` after the path, check the reported
+problems. The HTML shows placeholders for optional content it could not render.
 Open `report.html` once (or screenshot it) to check the boxes sit on the
 problems. Adjust them and rebuild if needed. Screenshots are embedded and
 video links point to files in the report directory. Paths outside it are
