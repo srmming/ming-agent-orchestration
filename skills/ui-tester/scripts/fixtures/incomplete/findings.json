@@ -1,0 +1,11 @@
+{
+  "app": "Demo Plant Planner",
+  "access_level": 3,
+  "access_note": "The demo was available as screenshots.",
+  "coverage": [
+    {"screen": "Garden", "look": true, "interact": false},
+    {"screen": "Reminders", "look": true, "interact": false},
+    {"screen": "Plant details", "look": true, "interact": false},
+    {"screen": "Settings", "look": true, "interact": false}
+  ]
+}

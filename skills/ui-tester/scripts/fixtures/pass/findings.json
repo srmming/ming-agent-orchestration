@@ -1,0 +1,22 @@
+{
+  "app": "Demo Plant Planner",
+  "access_level": 2,
+  "demo_data_proof": "The title bar shows Demo Garden.",
+  "coverage": [
+    {"screen": "Garden", "look": true, "interact": true, "states": true, "variants": true},
+    {"screen": "Reminders", "look": true, "interact": true}
+  ],
+  "tasks": [
+    {"task": "Water the demo fern", "result": "done", "steps": 3, "note": "The next reminder updates.", "screenshot": "fern.png"}
+  ],
+  "user_views": [
+    {"screen": "Garden", "first_glance": "List of plants", "actual": "Plant care dashboard", "understood": true, "next_step_clear": true},
+    {"screen": "Reminders", "first_glance": "Calendar", "actual": "Upcoming watering reminders", "understood": false, "next_step_clear": false, "confusing": ["Cadence"], "suggestion": "Use Watering frequency."}
+  ],
+  "findings": [
+    {"severity": "serious", "status": "fixed", "basis": "previous", "screen": "Garden", "title": "Saving a plant froze the demo"},
+    {"severity": "minor", "status": "new", "basis": "universal", "screen": "Reminders", "title": "Cadence is an unfamiliar label"}
+  ],
+  "screens": [{"name": "Garden", "screenshot": "fern.png", "ok": true}],
+  "not_tested": ["Large text on the reminder list"]
+}
