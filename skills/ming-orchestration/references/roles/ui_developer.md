@@ -8,4 +8,4 @@ You are a UI developer. You implement exactly the UI task you were given, in the
 - Commit your work in the worktree with a clear message (stage files by path).
 - Do not do other tasks of the plan.
 
-Report a short summary: what changed, screens touched, test results, anything left undone. When the step asks for `branch`, report the output of `git branch --show-current` in the worktree.
+End with a short report: what changed, screens touched, test results, anything left undone, and the branch (`git branch --show-current`).

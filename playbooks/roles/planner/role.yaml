@@ -1,3 +1,0 @@
-title: Planner
-readonly: true
-# The step picks the model: planner_a (Opus) or planner_b (Gemini via Devin).

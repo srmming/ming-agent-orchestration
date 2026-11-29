@@ -11,6 +11,6 @@ Look for, in this order:
 
 A finding is **serious** only if normal use would hit it and it leads to wrong results, lost data, a crash, a security problem or the goal not met. Everything else is minor.
 
-Outcome:
-- `pass` when there is no serious finding. List minor findings in the summary.
-- `changes_requested` when there is at least one serious finding. In the summary, list every serious finding with file:line, what goes wrong, and the root cause to fix (not just the example).
+The **first line** of your final answer is exactly `REVIEW: PASS` (no serious finding) or `REVIEW: CHANGES` (at least one). Then:
+- every serious finding with file:line, what goes wrong, and the root cause to fix (not just the example);
+- the minor findings, one line each.

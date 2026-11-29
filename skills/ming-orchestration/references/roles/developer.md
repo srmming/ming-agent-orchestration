@@ -7,4 +7,4 @@ You are a developer. You implement exactly the task you were given, in the workt
 - Commit your work in the worktree with a clear message (stage files by path).
 - Do not do other tasks of the plan: other developers do them in parallel.
 
-Report a short summary: what changed, files touched, test results, anything left undone. When the step asks for `branch`, report the output of `git branch --show-current` in the worktree.
+End with a short report: what changed, files touched, test results, anything left undone, and the branch (`git branch --show-current`).

@@ -2,9 +2,9 @@
 
 [English](README.md) | 简体中文
 
-一个跑在 [Paseo](https://paseo.sh) 上的多模型开发团队：负责人陪你聊天构思，你没说「开始做」就只记录不动手；复杂任务由两个模型同时规划；Codex 写代码；做完先减负；Codex 在单独窗口审核；界面测试员像真用户一样操作界面；最后提 PR、等 CI 检查、合并。
+两个 agent 技能，把 [Paseo](https://paseo.sh) 里的一个对话变成多模型开发团队：负责人陪你聊天构思，你没说「开始做」就只记录不动手；复杂任务由两个模型同时规划；Codex 写代码；做完先减负；Codex 在单独窗口审核；界面测试员像真用户一样操作界面；最后提 PR、等 CI 检查、合并。
 
-> **状态：第一版。** 所有流程都通过了 Paseo 的校验，还没在真实项目上完整跑过一次。
+> **状态：第一版。** 脚本都测过；整套流程还没在真实项目上完整跑过一次。
 
 可交互的流程图（中英切换）：[`docs/flowchart.html`](docs/flowchart.html)
 
@@ -81,7 +81,7 @@ flowchart LR
 
 | 角色 | 模型（Paseo 写法） | 能不能改代码 | 什么时候出场 |
 |---|---|---|---|
-| 负责人 | `claude/claude-opus-5-5` | 不能 | 一直在；只聊天、记录、调度，你说「开始做」才启动流程 |
+| 负责人 | 你正在用的对话（技能） | 不能 | 一直在；只聊天、记录、调度，你说「开始做」才动手 |
 | 规划 A | `claude/claude-opus-5-5` · 中 | 不能 | 复杂任务 |
 | 规划 B | `devin/gemini-4-neon-high` · 中 | 不能 | 复杂任务，和 A 同时、互相不看 |
 | 后端开发 | `codex/gpt-6.2-sol` · 高 · 快速 | 能 | 每个后端任务；修 CI |
@@ -89,7 +89,7 @@ flowchart LR
 | 减负 | `claude/claude-opus-5-5` · 中 | 能（只删不加） | 全部开发做完后 |
 | 审核 | `codex/gpt-6.2-sol` · 高 · 快速 | 不能 | 减负之后，单独窗口 |
 | 界面测试员 | `codex/gpt-6.1-terra` · 高 · 快速 | 不能 | 改了界面才跑，和审核同时 |
-| 提 PR / 等检查 | 脚本 | — | 不用 AI |
+| 提 PR / 等检查 / 合并 | 脚本 | — | 不用 AI。合并脚本会再查一次 CI，不全绿就拒绝 |
 
 「快速」就是 Codex 的 `service_tier: priority`。
 
@@ -97,44 +97,41 @@ flowchart LR
 
 | 路径 | 是什么 |
 |---|---|
-| `playbooks/` | 一份 [Paseo Playbooks](https://github.com/lerenn/paseo-playbooks) 配置 |
-| `playbooks/feature.yaml` | 做功能（主流程） |
-| `playbooks/quickfix.yaml` | 快修 |
-| `playbooks/deliver.yaml`、`task_backend.yaml`、`task_ui.yaml`、`ship.yaml` | 两条流程共用的隐藏积木 |
-| `playbooks/roles/` | 每个角色一个文件夹：用哪档模型、做事规矩 |
-| `playbooks/defaults/main.yaml` | 模型分档，换模型只改这里 |
-| `playbooks/sidekick/` | 负责人：陪你聊、记录，你说「开始做」才启动 |
-| `playbooks/scripts/` | 提 PR、等 CI、合并：脚本，不用 AI |
-| `skills/ui-tester/` | 界面测试员技能，附 `make_report.py`（生成带标注的 HTML 报告） |
+| `skills/ming-orchestration/SKILL.md` | 负责人：先聊后做、两条流程、怎么派 Paseo agent |
+| `skills/ming-orchestration/references/models.md` | 每个角色 `create_agent` 的准确参数，换模型只改这里 |
+| `skills/ming-orchestration/references/roles/` | 每个 agent 拿到的角色说明 |
+| `skills/ming-orchestration/scripts/` | `open-pr.sh`、`wait-ci.sh`、`merge-pr.sh`：第一行就是结论 |
+| `skills/ui-tester/` | 界面测试员技能，附 `make_report.py`（生成带标注、可单独发送的 HTML 报告） |
+| `docs/flowchart.html` | 流程图，中英切换 |
 
 ## 安装
 
-需要：[Paseo](https://paseo.sh) 0.16 以上并装了 Playbooks 插件；`claude`、`codex`、`devin` 都已登录；`gh` 已登录；Python 3。
+需要：[Paseo](https://paseo.sh)，`claude`、`codex`、`devin` 都已登录；`gh` 已登录；Python 3。
 
 ```bash
 git clone https://github.com/srmming/ming-agent-orchestration
 cd ming-agent-orchestration
-./install.sh project /你的/项目/路径   # 复制到项目的 .paseo/plugins/playbooks/profiles/ming/
-./install.sh skill                    # 给 Claude Code 和 Codex 装界面测试员技能
+./install.sh   # 把两个技能装进 ~/.claude/skills 和 ~/.codex/skills
 ```
 
-然后在项目里把 `.paseo/plugins/playbooks/profiles/ming/` 提交并推送（隔离运行从 origin 读流程），再在 Paseo 的 Playbooks 页面 › Profiles 打开 **ming**。
-
-Codex 要「快速」：在 `~/.codex/config.toml` 写 `service_tier = "priority"`。Paseo Playbooks 没法按步骤单独设。
+不会往你的项目里复制任何东西。
 
 ## 怎么用
 
-- 在 Playbooks 页面右边的 Sidekick 栏**跟负责人聊**。随便构思，它只记任务，不动手。
-- 说**「开始做」**就开工。它自己选 `feature`（复杂的会用两个模型同时规划）或 `quickfix`。
+在 Paseo 里开一个对话（这样它才有 Paseo 的工具），打开你的项目：
+
+- 说**「负责人模式」**（或「用 ming 编排」）。随便构思，负责人只记任务，不动手。
+- 说**「开始做」**就开工。它自己判断走简单还是复杂流程，并告诉你。
 - 说**「快修：改什么」**走短流程。
-- 它定不了的事，会在 Playbooks 面板或聊天里停下来问你。
+- 只有真要你决定的事、修了两轮还不过、合并被拒，它才停下来问你。
 - **单独叫界面测试员**：在任何 Claude Code 或 Codex 对话里说「像用户一样把这个 app 每个界面点一遍」。报告放在 `~/ui-test-reports/`。
 
 ## 已知限制
 
-- 并行是按任务并行：每个任务单独一次运行、单独一个 worktree，最后由合并步骤把分支合到一起。界面任务要等后端分支合完才开始。
+- 步骤顺序靠负责人照技能执行，没有插件强制。硬检查交给脚本：没有提交不开 PR，CI 不全绿不合并。
+- 并行是按任务并行：每个任务一个 worktree 和分支，最后由合并 agent 合到一起。界面任务要等后端分支合完才开始。
 - 要真点 Mac 上的 app，得有人开一次「屏幕录制」和「辅助功能」权限。没开时，界面测试员会写明哪些没测到。
-- 合并是 CI 通过后由脚本执行 `gh pr merge`，不依赖 GitHub 的自动合并设置。如果仓库规则要求人工批准，合并这一步会失败并告诉你。
+- 仓库规则要求人工批准时，合并会被拒，负责人会告诉你。
 
 ## 许可
 

@@ -2,9 +2,9 @@
 
 English | [简体中文](README.zh-CN.md)
 
-A multi-model development team for [Paseo](https://paseo.sh): a lead that talks with you and only records ideas until you say **"start"**, two models planning in parallel for complex work, Codex developers, a code-slimming pass, an independent Codex reviewer, a UI tester that uses the app like a real person, and a PR flow that waits for CI.
+Two agent skills that turn a [Paseo](https://paseo.sh) conversation into a multi-model development team: a lead that talks with you and only records ideas until you say **"start"**, two models planning in parallel for complex work, Codex developers, a code-slimming pass, an independent Codex reviewer, a UI tester that uses the app like a real person, and a PR flow that waits for CI.
 
-> **Status: first version.** Every playbook passes Paseo's validator. It has not yet run end to end on a real project.
+> **Status: first version.** The scripts are tested; the whole flow has not yet run end to end on a real project.
 
 Interactive flowchart (both languages): [`docs/flowchart.html`](docs/flowchart.html)
 
@@ -81,7 +81,7 @@ Colors: red = waits for you · grey = script, no AI · blue = Codex · beige = C
 
 | Role | Model (Paseo provider/model) | Edits code | When |
 |---|---|---|---|
-| Lead | `claude/claude-opus-5-5` | no | Always on. Talks, records, dispatches. Starts a run only when you say "start" |
+| Lead | your conversation (the skill) | no | Always on. Talks, records, dispatches. Builds only when you say "start" |
 | Planner A | `claude/claude-opus-5-5` · medium | no | Complex tasks |
 | Planner B | `devin/gemini-4-neon-high` · medium | no | Complex tasks, in parallel with A, blind to each other |
 | Backend developer | `codex/gpt-6.2-sol` · high · fast | yes | Every backend task; fixing CI |
@@ -89,7 +89,7 @@ Colors: red = waits for you · grey = script, no AI · blue = Codex · beige = C
 | Slimmer | `claude/claude-opus-5-5` · medium | yes (delete only) | After all development |
 | Reviewer | `codex/gpt-6.2-sol` · high · fast | no | After slimming, own window |
 | UI tester | `codex/gpt-6.1-terra` · high · fast | no | When the UI changed, in parallel with review |
-| PR / CI wait | script | — | No AI |
+| PR / CI wait / merge | script | — | No AI. The merge script re-checks CI and refuses unless green |
 
 "Fast" is Codex's `service_tier: priority`.
 
@@ -97,44 +97,41 @@ Colors: red = waits for you · grey = script, no AI · blue = Codex · beige = C
 
 | Path | What it is |
 |---|---|
-| `playbooks/` | A [Paseo Playbooks](https://github.com/lerenn/paseo-playbooks) profile |
-| `playbooks/feature.yaml` | Build a feature (the main flow) |
-| `playbooks/quickfix.yaml` | Quick fix |
-| `playbooks/deliver.yaml`, `task_backend.yaml`, `task_ui.yaml`, `ship.yaml` | Hidden building blocks used by the two flows |
-| `playbooks/roles/` | One folder per role: model tier and instructions |
-| `playbooks/defaults/main.yaml` | Model tiers. Change a model here once |
-| `playbooks/sidekick/` | The lead: talks with you, records, starts a run only when you say "start" |
-| `playbooks/scripts/` | Open PR, wait for CI, merge: scripts, no AI |
-| `skills/ui-tester/` | The UI tester as a standalone skill, with `make_report.py` (annotated HTML report) |
+| `skills/ming-orchestration/SKILL.md` | The lead: talk first, the two flows, how to dispatch Paseo agents |
+| `skills/ming-orchestration/references/models.md` | Exact `create_agent` settings per role. Change a model here once |
+| `skills/ming-orchestration/references/roles/` | The brief each agent gets as its system prompt |
+| `skills/ming-orchestration/scripts/` | `open-pr.sh`, `wait-ci.sh`, `merge-pr.sh`: first line is the verdict |
+| `skills/ui-tester/` | The UI tester as a standalone skill, with `make_report.py` (annotated, self-contained HTML report) |
+| `docs/flowchart.html` | The flowchart, English / 简体中文 |
 
 ## Install
 
-Requirements: [Paseo](https://paseo.sh) ≥ 0.16 with the Playbooks plugin, the `claude`, `codex` and `devin` providers signed in, `gh` signed in, Python 3.
+Requirements: [Paseo](https://paseo.sh) with the `claude`, `codex` and `devin` providers signed in, `gh` signed in, Python 3.
 
 ```bash
 git clone https://github.com/srmming/ming-agent-orchestration
 cd ming-agent-orchestration
-./install.sh project /path/to/your/project   # copies playbooks/ to .paseo/plugins/playbooks/profiles/ming/
-./install.sh skill                          # installs the ui-tester skill for Claude Code and Codex
+./install.sh   # installs both skills into ~/.claude/skills and ~/.codex/skills
 ```
 
-Then, in your project: commit and push `.paseo/plugins/playbooks/profiles/ming/` (isolated runs read the playbooks from `origin`), and turn on the **ming** profile in Paseo's Playbooks screen › Profiles.
-
-For Codex "fast", put `service_tier = "priority"` in `~/.codex/config.toml`: Paseo Playbooks cannot set it per step.
+Nothing is copied into your projects.
 
 ## Use
 
-- **Talk to the lead** in the Sidekick column of the Playbooks screen. Brainstorm; it records tasks and does not build.
-- Say **"start"** (or 开始做) to build. It picks `feature` (with two planners when the work is complex) or `quickfix`.
-- Say **"quick fix: …"** (or 快修) for a small change.
-- Decisions it cannot make come to you as gates in the Playbooks panel or in the chat.
+In an agent conversation running inside Paseo (so it has Paseo's tools), in your project:
+
+- Say **"lead mode"** (or 负责人模式 / 用 ming 编排). Brainstorm freely: the lead records tasks and does not build.
+- Say **"start"** (or 开始做) to build. It picks the simple or complex feature flow and tells you which.
+- Say **"quick fix: …"** (or 快修：…) for a small change.
+- It stops and asks you only for real decisions, when a fix loop fails twice, or when a merge is refused.
 - **UI tester on its own**: in any Claude Code or Codex session, ask "test every screen of this app like a user" (or 像用户一样点一遍). The report lands in `~/ui-test-reports/`.
 
 ## Known limits
 
-- Developers run in parallel only across tasks: each task is its own run with its own worktree, then an integrator merges the branches. UI tasks start after the backend branches are merged.
+- The lead follows the skill's rules; no plugin enforces the order of steps. The scripts are the hard checks: no PR without commits, no merge unless every CI check is green.
+- Parallel work is per task: each task gets its own worktree and branch, then an integrator merges them. UI tasks start after the backend branches are merged.
 - Driving a macOS app needs Screen Recording and Accessibility permission, granted once by a human. Without them the UI tester says what it could not test.
-- Merging is done by a script after CI passes (`gh pr merge`), so it works without GitHub's auto-merge setting. A repository rule that requires human approval will stop it; the run then fails at the merge step and tells you.
+- A repository rule that requires human approval stops the merge; the lead tells you.
 
 ## License
 

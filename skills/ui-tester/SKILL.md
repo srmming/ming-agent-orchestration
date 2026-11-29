@@ -4,7 +4,7 @@ description: >-
   Test an app's interface the way a real user would: open every screen, click every button, fill every form,
   and write an HTML report with annotated screenshots of every problem. Use when asked to "test the UI",
   "click through the app", "check every screen", "QA the interface", "像用户一样点一遍", "检查每个界面",
-  "界面测试", or when a playbook step uses the ui_tester role. Works for web apps, macOS apps and the iOS Simulator.
+  "界面测试", or when the ming-orchestration lead asks for a UI test. Works for web apps, macOS apps and the iOS Simulator.
 ---
 
 # UI tester
@@ -73,4 +73,4 @@ Reply in the language of the request:
 - one line per serious finding;
 - what was not tested.
 
-When you run as the `ui_tester` step of a playbook, report `report_path`, and the outcome `serious_issues` if there is at least one serious finding, otherwise `pass`.
+When the ming-orchestration lead started you, make the **first line** of your answer exactly `UI TEST: PASS` or `UI TEST: SERIOUS` (at least one serious finding).

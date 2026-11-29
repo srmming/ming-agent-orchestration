@@ -1,8 +1,0 @@
-# The lead: one chat per project, beside the Playbooks screen.
-sidekick:
-  tier: lead
-  subagents: { tier: opus_dev }
-  watch: [gate.escalated, gate.returned, run.failed, run.manager_lost, step.waiting_manager_stuck, manager.question_pending, run.held, run.released]
-  runs:
-    max_concurrent: 3
-    confirm_bulk: true
