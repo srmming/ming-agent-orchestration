@@ -1,0 +1,10 @@
+{
+  "app": "Demo Plant Planner",
+  "platform": "macos",
+  "demo_data_proof": "",
+  "summary": "The app crashes before the demo opens.",
+  "not_tested": ["The demo never opened."],
+  "findings": [
+    {"platform": "macos", "severity": "serious", "status": "new", "title": "Launch crashes before the demo opens"}
+  ]
+}

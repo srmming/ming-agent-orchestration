@@ -12,6 +12,12 @@ SCRIPTS = Path(__file__).resolve().parent
 PNG = base64.b64decode(
     "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGNQL3cAAAGnAN+IC/EJAAAAAElFTkSuQmCC"
 )
+REMINDER_PNG = base64.b64decode(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGMQDtAFAAEKAJHxQE4xAAAAAElFTkSuQmCC"
+)
+MP4 = b"\x00\x00\x00\x18ftypisom\x00\x00\x02\x00isommp42"
+MOV = b"\x00\x00\x00\x14ftypqt  \x00\x00\x00\x00qt  "
+WEBM = b"\x1a\x45\xdf\xa3\x87\x42\x82\x84webm"
 
 
 class ReportTests(unittest.TestCase):
@@ -57,30 +63,43 @@ class ReportTests(unittest.TestCase):
             self.assertIn(reason, first_line)
         return (self.report_dir / "report.html").read_text(encoding="utf-8")
 
-    def assert_report(self, verdict):
+    def assert_report(self, verdict, platforms=None):
         result = self.run_report()
         self.assertEqual(result.returncode, 0, result.stderr)
         report = self.report_dir / "report.html"
         lines = result.stdout.splitlines()
         self.assertTrue(lines[0].startswith("VERDICT:"))
-        self.assertEqual(lines, [verdict, str(report)])
+        if platforms is None:
+            self.assertEqual(lines[0], verdict)
+            self.assertEqual(lines[-1], str(report))
+        else:
+            self.assertEqual(lines, [verdict, f"PLATFORMS:{' ' + platforms if platforms else ''}", str(report)])
         return report.read_text(encoding="utf-8")
 
-    def test_three_fixture_verdicts(self):
+    def test_fixture_verdicts(self):
         cases = {
-            "pass": "VERDICT: PASS - all 2 screens clicked",
-            "serious": "VERDICT: SERIOUS - 2 serious",
-            "incomplete": "VERDICT: INCOMPLETE - access level 3 / 4 screens not clicked",
+            "pass": ("PASS - all 2 screens clicked", "macos=PASS"),
+            "serious": ("SERIOUS - 2 serious", "macos=SERIOUS"),
+            "incomplete": ("INCOMPLETE - access level 3 / 4 screens not clicked", "macos=INCOMPLETE"),
+            "launch-crash": ("SERIOUS - 1 serious", "macos=SERIOUS"),
+            "reused-evidence": (
+                "INCOMPLETE - 2 screens not clicked (2 with reused interaction evidence)", "macos=INCOMPLETE",
+            ),
+            "mixed-platforms": (
+                "INCOMPLETE - ios: access level 3 / capped ios access level 2 to 3", "web=PASS ios=INCOMPLETE",
+            ),
         }
-        self.write_preflight(macos=2)
+        self.write_preflight(macos=2, web=2)
         (self.report_dir / "fern.png").write_bytes(PNG)
-        for case, verdict in cases.items():
+        (self.report_dir / "fern-copy.png").write_bytes(PNG)
+        (self.report_dir / "reminder.png").write_bytes(REMINDER_PNG)
+        for case, (verdict, platforms) in cases.items():
             with self.subTest(case=case):
                 shutil.copyfile(
                     SCRIPTS / "fixtures" / case / "findings.json",
                     self.report_dir / "findings.json",
                 )
-                page = self.assert_report(verdict)
+                page = self.assert_report(f"VERDICT: {verdict}", platforms)
                 if case == "pass":
                     self.assertIn("clicked 2 of 2 screens, access level 2", page)
                     self.assertIn("用户看法 / User view", page)
@@ -139,7 +158,7 @@ class ReportTests(unittest.TestCase):
         data["platforms"] = ["macos"]
         self.write_findings(data)
         self.assert_incomplete("platform missing or invalid")
-        for platform in (None, "android", ["macos"]):
+        for platform in (None, "android", [], ["android"]):
             with self.subTest(platform=platform):
                 self.write_findings(dict(data, platform=platform))
                 self.assert_incomplete("platform missing or invalid")
@@ -176,9 +195,10 @@ class ReportTests(unittest.TestCase):
     def test_all_evidence_for_each_interaction_must_be_local_media(self):
         self.write_preflight()
         data = self.interaction()
+        (self.report_dir / "reminder.png").write_bytes(REMINDER_PNG)
         (self.report_dir / "notes.txt").write_text("not media", encoding="utf-8")
         for evidence in (None, [], "garden.png", [None], ["missing.png"],
-                         ["https://example.com/garden.mp4"], ["notes.txt"], ["garden.png", "missing.png"]):
+                         ["https://example.com/garden.mp4"], ["notes.txt"], ["reminder.png", "missing.png"]):
             with self.subTest(evidence=evidence):
                 row = {"screen": "Reminders", "interact": True, "evidence": evidence}
                 self.write_findings(dict(data, coverage=[*data["coverage"], row]))
@@ -193,7 +213,7 @@ class ReportTests(unittest.TestCase):
         self.write_preflight(web=2)
         data = self.interaction()
         clip = self.report_dir / "clip #1.mp4"
-        clip.write_bytes(b"demo video")
+        clip.write_bytes(MP4)
         data["coverage"][0]["evidence"].append(str(clip))
         self.write_findings(dict(data, platform="web", access_level=2))
         page = self.assert_report("VERDICT: PASS - all 1 screen clicked")
@@ -211,8 +231,133 @@ class ReportTests(unittest.TestCase):
             with self.subTest(proof=proof):
                 self.write_findings(dict(data, demo_data_proof=proof, not_tested=[blocker]))
                 self.assertIn(blocker, self.assert_incomplete("demo_data_proof missing"))
-        self.write_findings(dict(data, demo_data_proof="", findings=[{"severity": "serious"}]))
-        self.assert_incomplete("demo_data_proof missing")
+
+    def test_launch_crash_is_serious_even_without_proof_preflight_or_coverage(self):
+        for status in ("new", "still"):
+            with self.subTest(status=status):
+                self.write_findings({
+                    "platform": "macos", "demo_data_proof": "",
+                    "findings": [{"platform": "macos", "severity": "serious", "status": status,
+                                  "title": "Launch crashes before the demo opens"}],
+                })
+                page = self.assert_report("VERDICT: SERIOUS - 1 serious", "macos=SERIOUS")
+                self.assertIn("Launch crashes before the demo opens", page)
+
+    def test_evidence_checks_signature_and_rejects_empty_files(self):
+        self.write_preflight()
+        data = self.interaction()
+        for name, content in (
+            ("empty.png", b""), ("renamed.png", b"PNG"),
+            ("fake.jpg", b"plain text"), ("wrong.jpeg", PNG),
+            ("renamed.mp4", b"plain text"), ("fake.mov", b"fakeftypheader"),
+            ("clip.webm", WEBM),
+        ):
+            with self.subTest(name=name):
+                (self.report_dir / name).write_bytes(content)
+                data["coverage"][0]["evidence"] = [name]
+                self.write_findings(data)
+                self.assert_incomplete("1 screen not clicked", "invalid interaction evidence")
+        for name, content in (("photo.jpg", b"\xff\xd8\xff\xe0test"),
+                              ("clip.mov", MOV), ("clip.MP4", MP4)):
+            with self.subTest(name=name):
+                (self.report_dir / name).write_bytes(content)
+                data["coverage"][0]["evidence"] = [name]
+                self.write_findings(data)
+                self.assert_report("VERDICT: PASS - all 1 screen clicked", "macos=PASS")
+
+    def test_copied_evidence_invalidates_both_screens_in_either_order(self):
+        self.write_preflight()
+        data = self.interaction()
+        (self.report_dir / "copy.png").write_bytes(PNG)
+        (self.report_dir / "unique.mov").write_bytes(MOV)
+        coverage = [*data["coverage"], {
+            "screen": "Reminders", "interact": True, "evidence": ["unique.mov", "copy.png"],
+        }]
+        for rows in (coverage, list(reversed(coverage))):
+            with self.subTest(rows=rows):
+                self.write_findings(dict(data, coverage=rows))
+                page = self.assert_incomplete("2 screens not clicked", "reused interaction evidence")
+                self.assertIn("clicked 0 of 2 screens", page)
+        self.write_findings(dict(data, coverage=[coverage[0], dict(coverage[1], screen="Garden")]))
+        self.assert_report("VERDICT: PASS - all 2 screens clicked", "macos=PASS")
+
+    def test_finding_videos_require_supported_extension_and_signature(self):
+        self.write_preflight()
+        data = self.interaction()
+        videos = {
+            "play.mp4": MP4, "play.mov": MOV, "play.webm": WEBM,
+            "invalid.mp4": b"", "invalid.mov": PNG, "invalid.webm": MP4,
+            "invalid-ebml.webm": b"\x1a\x45\xdf\xa3\x87\x42\x82\x84matr",
+            "wrong-extension.mkv": WEBM, "wrong-extension.txt": MP4,
+        }
+        for name, content in videos.items():
+            (self.report_dir / name).write_bytes(content)
+        self.write_findings(dict(data, findings=[{"video": name} for name in videos]))
+        page = self.assert_report("VERDICT: PASS - all 1 screen clicked")
+        for name in videos:
+            with self.subTest(name=name):
+                self.assertEqual(f'href="{name}"' in page, name.startswith("play."))
+
+    def test_each_platform_uses_its_own_preflight_and_overall_is_worst(self):
+        self.write_preflight(web=2, ios=3)
+        data = self.interaction()
+        (self.report_dir / "ios.mov").write_bytes(MOV)
+        data.update(platform=["web", "ios"], access_level=2, coverage=[
+            dict(data["coverage"][0], platform="web"),
+            {"platform": "ios", "screen": "Garden", "interact": True, "evidence": ["ios.mov"]},
+        ])
+        self.write_findings(data)
+        page = self.assert_report(
+            "VERDICT: INCOMPLETE - ios: access level 3 / capped ios access level 2 to 3",
+            "web=PASS ios=INCOMPLETE",
+        )
+        for text in ("web", "ios", "capped ios access level 2 to 3"):
+            self.assertIn(text, page)
+        data["findings"] = [{"platform": "ios", "severity": "serious", "status": "still"}]
+        self.write_findings(data)
+        self.assert_report(
+            "VERDICT: SERIOUS - ios: 1 serious / capped ios access level 2 to 3",
+            "web=PASS ios=SERIOUS",
+        )
+
+    def test_list_format_requires_platform_tags_and_checks_requested_coverage(self):
+        self.write_preflight(web=2, ios=2)
+        data = self.interaction()
+        self.write_findings(dict(data, platform=["web", "ios"], access_level=2))
+        result = self.run_report()
+        self.assert_incomplete("coverage rows without a declared platform")
+        self.assertEqual(result.stdout.splitlines()[1], "PLATFORMS: web=INCOMPLETE ios=INCOMPLETE")
+        self.write_findings(dict(data, platform=["web"], access_level=2,
+                                 coverage=[dict(data["coverage"][0], platform="web")],
+                                 findings=[{"severity": "serious", "status": "new"}]))
+        result = self.run_report()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue(result.stdout.startswith("VERDICT: SERIOUS - "), result.stdout)
+        self.assertIn("without a declared platform", result.stdout.splitlines()[0])
+
+    def test_per_platform_proof_and_access_can_be_recorded_separately(self):
+        self.write_preflight(web=2, ios=2)
+        data = self.interaction()
+        (self.report_dir / "ios.mov").write_bytes(MOV)
+        self.write_findings(dict(data, platform=["web", "ios"],
+            access_level={"web": 2, "ios": 3},
+            demo_data_proof={"web": "The title shows Demo Garden."},
+            coverage=[dict(data["coverage"][0], platform="web"),
+                      {"platform": "ios", "screen": "Garden", "interact": False}],
+        ))
+        result = self.run_report()
+        self.assert_incomplete("ios: access level 3", "demo_data_proof missing")
+        self.assertEqual(result.stdout.splitlines()[1], "PLATFORMS: web=PASS ios=INCOMPLETE")
+
+    def test_reused_evidence_across_platforms_also_blocks_both_platforms(self):
+        self.write_preflight(web=2, ios=2)
+        data = self.interaction()
+        self.write_findings(dict(data, platform=["web", "ios"], access_level=2, coverage=[
+            dict(data["coverage"][0], platform="web"),
+            dict(data["coverage"][0], platform="ios"),
+        ]))
+        self.assert_incomplete("reused interaction evidence")
+        self.assertEqual(self.run_report().stdout.splitlines()[1], "PLATFORMS: web=INCOMPLETE ios=INCOMPLETE")
 
     def test_every_media_field_rejects_paths_outside_the_report(self):
         self.write_preflight()
@@ -252,7 +397,7 @@ class ReportTests(unittest.TestCase):
                                                        "label": "Missing plant"}],
             }],
         })
-        page = self.assert_incomplete("demo_data_proof missing", "preflight.json missing")
+        page = self.assert_report("VERDICT: SERIOUS - 1 serious", "")
         for content in ("Demo Garden", "demo build", "Demo platform", "List is empty",
                         "Open Garden", "A fern", "Empty list", "Garden overview", "Missing plant",
                         "data:image/png;base64,", 'class="box"', "left:10.00%;top:20.00%"):
@@ -262,7 +407,7 @@ class ReportTests(unittest.TestCase):
         self.write_preflight()
         data = self.interaction()
         clip = 'clip & "fern".mp4'
-        (self.report_dir / clip).write_bytes(b"demo video")
+        (self.report_dir / clip).write_bytes(MP4)
         payload = '<script>"demo"&</script>'
         escaped = "&lt;script&gt;&quot;demo&quot;&amp;&lt;/script&gt;"
         self.write_findings({

@@ -1,0 +1,10 @@
+{
+  "app": "Demo Plant Planner",
+  "platform": "macos",
+  "access_level": 2,
+  "demo_data_proof": "The title bar shows Demo Garden.",
+  "coverage": [
+    {"screen": "Garden", "interact": true, "evidence": ["fern.png"]},
+    {"screen": "Reminders", "interact": true, "evidence": ["fern-copy.png"]}
+  ]
+}

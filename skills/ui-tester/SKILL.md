@@ -41,7 +41,7 @@ The guide overrides your guesses. If there is none, work these out from the READ
 
 ## 3. Preflight first
 
-Create one report directory per tested platform outside the repository, under
+Create a report directory outside the repository, under
 `~/ui-test-reports/<app>-<YYYYMMDD-HHMM>/`. Before launching the app, run:
 
 ```bash
@@ -63,21 +63,26 @@ Level 3 is static only. The simulator check reports timeouts and probe failures
 separately from zero booted iOS devices. Rerun preflight if access changes
 before testing, for example after booting the simulator.
 
-Record `platform` as `macos`, `ios`, or `web` in `findings.json`. Record
-`access_level` as the integer for the access you actually used (1 real-window
-interaction, 2 scripted UI interaction, 3 static only) and explain missing
-access and how to grant it in `access_note`. Use a temporary copy of the
-repository for any XCUITest you write. The report caps a stronger claim to the
-preflight level for the selected platform and reports the adjustment.
+In `findings.json`, set `platform` to `macos`, `ios`, or `web`. For a
+combined report, list the requested platforms (for example `["web", "ios"]`)
+and set the `platform` of each coverage row and finding to one of those names.
+Record `access_level` as the integer for the access you actually used
+(1 real-window interaction, 2 scripted UI interaction, 3 static only).
+Use per-platform objects for `access_level`, `access_note` and
+`demo_data_proof` when they differ. Shared values apply to every platform.
+Explain missing access and how to grant it in `access_note`. Use a temporary
+copy of the repository for any XCUITest you write. For each platform, the
+report caps a stronger claim to its preflight level and shows the adjustment.
 
 ## 4. Prove demo data, then test everything
 
 Launch the app the way the guide (or the project) says, preferring its demo, preview or sample mode. Before touching anything, **prove on screen** that it runs on demo data, for example the title bar shows the sample ledger's name, or the records are the known sample records. Write how you proved it in `demo_data_proof`, with a screenshot.
 
-If you cannot prove it, stop interacting. Leave `demo_data_proof` empty, record
-the blocker in `not_tested` and `summary`, and still build and return the
-report. The script returns INCOMPLETE and the lead takes the blocker to the
-human. Do not test on data that might be real.
+If you cannot prove it on a platform, stop interacting there. Leave its
+`demo_data_proof` empty, record the blocker in `not_tested` and `summary`, and
+still build and return the report. Record any serious finding you observed
+before testing could start, such as a crash on launch. The lead takes an
+INCOMPLETE verdict to the human. Do not test on data that might be real.
 
 Once proven, test destructive actions too (delete, restore, reset, import, undo): that is where real damage hides. Still never:
 
@@ -100,9 +105,13 @@ task in pass 1. Include the task and the intended route.
 Fill `coverage` with one row per screen in scope. Set `look`, `interact`,
 `states`, and `variants` to true or false, with a `note` for anything false.
 For every `interact: true` row, add `evidence` as a non-empty list of paths
-to screenshots or videos captured after interacting with that screen. Keep
-every file in the report directory. The script counts the row as clicked only
-if every evidence path resolves to an existing image or video file there.
+to PNG or JPEG screenshots or MP4 or MOV videos captured after interacting
+with that screen. Keep every file in the report directory. The script checks
+that every listed file is non-empty and has a matching media header. It
+compares content hashes and marks every row sharing evidence across different
+screens or platforms as unclicked. Give each covered screen a distinct name
+within its platform.
+Evidence checks catch mistakes, not fabrication; an honest tester is still required.
 
 ## 6. The 3-second test, on every screen
 
@@ -134,7 +143,7 @@ Severity:
 - `minor`: looks wrong or confuses, but the task can be done.
 - `suggestion`: could be better.
 
-**Reproduce each problem twice** before recording it, and set `repro_count`. For interaction problems (wrong navigation, flicker, a state that does not update) record a short screen video when you can (`video`).
+**Reproduce each problem twice** before recording it, and set `repro_count`. For interaction problems (wrong navigation, flicker, a state that does not update), record a short MP4, MOV, or WebM video when you can (`video`). The report checks the video's header before linking it.
 
 ## 8. Checks per screen
 
@@ -163,17 +172,21 @@ Build it:
 python3 scripts/make_report.py ~/ui-test-reports/<dir>
 ```
 
-The first line of its output is the verdict, **computed by the script, never chosen by you**:
+The script prints the overall verdict, then platform verdicts, then the report path:
 
-`VERDICT: PASS|SERIOUS|INCOMPLETE - <reason>`
+```text
+VERDICT: INCOMPLETE - ios: access level 3
+PLATFORMS: web=PASS ios=INCOMPLETE
+/absolute/path/to/report.html
+```
 
-- Missing or empty demo data proof produces INCOMPLETE.
-- With demo data proof, any serious finding marked `new` or `still` produces SERIOUS.
-- Otherwise PASS requires a supported `platform`, readable `preflight.json`
-  with a level for that platform, explicit integer `access_level` of 1 or 2
-  after applying the cap, and non-empty coverage where every row shows
-  interaction with valid evidence. If any requirement is missing, the verdict
-  is INCOMPLETE and the first line gives the reason.
+For each platform, any serious finding marked `new` or `still` produces
+SERIOUS. Otherwise PASS requires demo data proof, readable `preflight.json`
+with a level for that platform, an explicit integer `access_level` of 1 or 2
+after the cap, and non-empty coverage where every row has valid interaction
+evidence. Missing a requirement produces INCOMPLETE. The overall verdict
+takes the most severe result (SERIOUS, then INCOMPLETE, then PASS), also
+accounting for missing or invalid platform tags.
 
 Open `report.html` once (or screenshot it) to check the boxes sit on the
 problems. Adjust them and rebuild if needed. Screenshots are embedded and
@@ -188,10 +201,8 @@ The report has two readers: the top of `report.html` is for the human (verdict, 
 
 Reply in the language of the request:
 
-1. **First line**: the script's verdict line, exactly as printed (`VERDICT: …`).
-2. The absolute path of `report.html`.
-3. The counts: serious, minor, suggestion; tasks done/stuck/failed; screens understood/not understood.
-4. One line per serious finding.
-5. The 3 most important user-view notes.
-6. What was not tested, and why (and, at access level 2 or 3, what to grant to test it).
-7. If there was no project guide: offer the filled `ui-test.md`.
+1. Copy the script's first three lines verbatim (`VERDICT:`, `PLATFORMS:`, and the absolute path of `report.html`).
+2. Give the finding counts, task results, and understood or misunderstood screen counts.
+3. Give one line per serious finding and the three most important user-view notes.
+4. Say what was not tested and why, including how to grant missing access.
+5. If there was no project guide, offer the filled `ui-test.md`.

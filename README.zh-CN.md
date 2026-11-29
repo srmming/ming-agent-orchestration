@@ -113,7 +113,7 @@ flowchart LR
 
 ## 安装
 
-需要：[Paseo](https://paseo.sh)，`claude`、`codex`、`devin` 都已登录；`gh` 已登录；Python 3。
+需要：[Paseo](https://paseo.sh)，`claude`、`codex`、`devin` 都已登录；`gh` 已登录；Python 3.9+。
 
 ```bash
 git clone https://github.com/srmming/ming-agent-orchestration

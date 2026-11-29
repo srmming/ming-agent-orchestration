@@ -5,7 +5,7 @@
   "demo_data_proof": "The title bar shows Demo Garden.",
   "coverage": [
     {"screen": "Garden", "look": true, "interact": true, "states": true, "variants": true, "evidence": ["fern.png"]},
-    {"screen": "Reminders", "look": true, "interact": true, "evidence": ["fern.png"]}
+    {"screen": "Reminders", "look": true, "interact": true, "evidence": ["reminder.png"]}
   ],
   "tasks": [
     {"task": "Water the demo fern", "result": "done", "steps": 3, "note": "The next reminder updates.", "screenshot": "fern.png"}

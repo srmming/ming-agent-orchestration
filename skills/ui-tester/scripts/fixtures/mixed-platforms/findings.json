@@ -1,0 +1,10 @@
+{
+  "app": "Demo Plant Planner",
+  "platform": ["web", "ios"],
+  "access_level": {"web": 2, "ios": 2},
+  "demo_data_proof": {"web": "The header shows Demo Garden.", "ios": "The title bar shows Demo Garden."},
+  "coverage": [
+    {"platform": "web", "screen": "Garden", "interact": true, "evidence": ["fern.png"]},
+    {"platform": "ios", "screen": "Garden", "interact": true, "evidence": ["reminder.png"]}
+  ]
+}

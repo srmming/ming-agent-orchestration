@@ -113,7 +113,7 @@ Colors: red = waits for you · grey = script, no AI · blue = Codex · beige = C
 
 ## Install
 
-Requirements: [Paseo](https://paseo.sh) with the `claude`, `codex` and `devin` providers signed in, `gh` signed in, Python 3.
+Requirements: [Paseo](https://paseo.sh) with the `claude`, `codex` and `devin` providers signed in, `gh` signed in, Python 3.9+.
 
 ```bash
 git clone https://github.com/srmming/ming-agent-orchestration

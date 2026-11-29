@@ -5,8 +5,10 @@ Usage: python3 make_report.py <report-dir>
        (reads <report-dir>/findings.json, writes <report-dir>/report.html)
 
 Both v1 and v2 findings.json render. A PASS requires preflight.json from
-preflight.sh, platform (macos/ios/web), access_level (1 real clicks,
-2 scripted UI, 3 static), demo_data_proof, and coverage with evidence.
+preflight.sh, platform (macos/ios/web or a list), access_level (1 real clicks,
+2 scripted UI, 3 static), demo_data_proof, and coverage with evidence. With a
+platform list, tag each coverage row and finding with its platform. Access
+level, demo data proof and access note can be shared or keyed by platform.
 Report metadata: app, build, commit, tested_at, legacy platforms, mode, summary,
 access_note. Coverage rows: screen, look, interact, states, variants, note,
 evidence (paths to screenshots or videos captured after interaction).
@@ -20,12 +22,17 @@ w, h as fractions of the screenshot dimensions, plus an optional label.
 Screens checked: screens (name, screenshot, ok, note), not_tested (list).
 """
 import base64
+from collections import defaultdict
+from dataclasses import dataclass
+import hashlib
 import html
 import json
 import mimetypes
+import os
 import re
 import sys
 from pathlib import Path
+from typing import Optional
 from urllib.parse import quote
 
 SEVERITY = {
@@ -56,7 +63,20 @@ ACCESS = {
     3: "仅静态查看 / Static only",
 }
 VERDICT_LABEL = {"PASS": "通过", "SERIOUS": "严重", "INCOMPLETE": "未完成"}
+VERDICT_RANK = ("PASS", "INCOMPLETE", "SERIOUS")
+PLATFORMS = ("macos", "ios", "web")
+IMAGE_SIGNATURES = {".png": b"\x89PNG\r\n\x1a\n", ".jpg": b"\xff\xd8\xff", ".jpeg": b"\xff\xd8\xff"}
+VIDEO_SUFFIXES = (".mp4", ".mov")
 OUTSIDE_REPORT = "outside report folder, not embedded"
+
+
+@dataclass
+class PlatformResult:
+    verdict: str
+    reason: str
+    level: Optional[int]
+    clicked: int
+    total: int
 
 
 def esc(value) -> str:
@@ -80,16 +100,11 @@ def count_screens(count: int) -> str:
     return f"{count} screen{'s' if count != 1 else ''}"
 
 
-def verdict(findings, blockers, has_demo_proof: bool, total: int) -> tuple[str, str]:
-    serious = sum(
+def serious_count(findings) -> int:
+    return sum(
         f.get("severity") == "serious" and finding_status(f) in ("new", "still")
         for f in findings
     )
-    if has_demo_proof and serious:
-        return "SERIOUS", f"{serious} serious"
-    if blockers:
-        return "INCOMPLETE", " / ".join(blockers)
-    return "PASS", f"all {count_screens(total)} clicked"
 
 
 def path_in_report(base: Path, value: str):
@@ -101,7 +116,7 @@ def path_in_report(base: Path, value: str):
     return path if path.is_relative_to(base) else None
 
 
-def read_preflight_level(base: Path, platform):
+def read_preflight(base: Path):
     try:
         path = path_in_report(base, "preflight.json")
     except (OSError, RuntimeError, ValueError) as error:
@@ -109,13 +124,14 @@ def read_preflight_level(base: Path, platform):
     if path is None:
         raise ValueError("preflight.json outside report folder")
     try:
-        preflight = json.loads(path.read_text(encoding="utf-8"))
+        return json.loads(path.read_text(encoding="utf-8"))
     except FileNotFoundError as error:
         raise ValueError("preflight.json missing") from error
     except (OSError, ValueError) as error:
         raise ValueError("preflight.json unreadable") from error
-    if platform is None:
-        return None
+
+
+def preflight_level(preflight, platform) -> int:
     try:
         level = preflight["platforms"][platform]["level"]
     except (KeyError, TypeError):
@@ -125,28 +141,61 @@ def read_preflight_level(base: Path, platform):
     return level
 
 
-def verify_access(base: Path, data: dict, blockers: list):
-    platform = data.get("platform")
-    if platform not in ("macos", "ios", "web"):
-        blockers.append("platform missing or invalid")
-        platform = None
-    level = data.get("access_level")
+def platform_value(data, key, platform):
+    value = data.get(key)
+    return value.get(platform) if isinstance(value, dict) else value
+
+
+def summarize_platform(data, platform, findings, interactions, preflight, preflight_error, blockers=()):
+    blockers = list(blockers)
+    level = platform_value(data, "access_level", platform)
     if type(level) is not int or level not in ACCESS:
         blockers.append("access_level missing or invalid")
         level = None
     cap_note = ""
-    try:
-        available = read_preflight_level(base, platform)
-    except ValueError as error:
-        blockers.append(str(error))
-    else:
-        # Level 1 is strongest, so a capability cap increases the number.
-        if level is not None and available is not None and level < available:
-            cap_note = f"capped {platform} access level {level} to {available}"
-            level = available
+    if preflight_error:
+        blockers.append(preflight_error)
+    elif platform is not None:
+        try:
+            available = preflight_level(preflight, platform)
+        except ValueError as error:
+            blockers.append(str(error))
+        else:
+            # Level 1 is strongest, so a capability cap increases the number.
+            if level is not None and level < available:
+                cap_note = f"capped {platform} access level {level} to {available}"
+                level = available
     if level == 3:
         blockers.append("access level 3")
-    return level, cap_note
+    proof = platform_value(data, "demo_data_proof", platform)
+    if not isinstance(proof, str) or not proof.strip():
+        blockers.append("demo_data_proof missing")
+
+    total = len(interactions)
+    clicked = interactions.count("clicked")
+    if not total:
+        blockers.append("no coverage recorded")
+    elif clicked < total:
+        reason = f"{count_screens(total - clicked)} not clicked"
+        for status, description in (
+            ("invalid", "missing or invalid interaction evidence"),
+            ("reused", "reused interaction evidence"),
+        ):
+            count = interactions.count(status)
+            if count:
+                reason += f" ({count} with {description})"
+        blockers.append(reason)
+
+    serious = serious_count(findings)
+    if serious:
+        verdict, reason = "SERIOUS", f"{serious} serious"
+    elif blockers:
+        verdict, reason = "INCOMPLETE", " / ".join(blockers)
+    else:
+        verdict, reason = "PASS", f"all {count_screens(total)} clicked"
+    if cap_note:
+        reason += f" / {cap_note}"
+    return PlatformResult(verdict, reason, level, clicked, total)
 
 
 def media_file(base: Path, value: str, missing: str):
@@ -200,32 +249,75 @@ def video_link(base: Path, path: Path) -> str:
     return f'<p><a href="{esc(url)}">录像 / Video</a></p>'
 
 
+def valid_media_header(file, suffix: str) -> bool:
+    header = file.read(4096)
+    if suffix in IMAGE_SIGNATURES:
+        return header.startswith(IMAGE_SIGNATURES[suffix])
+    if suffix in VIDEO_SUFFIXES:
+        # ftyp needs a major brand and a minor version after the box header.
+        box_size = int.from_bytes(header[:4], "big")
+        return header[4:8] == b"ftyp" and 16 <= box_size <= os.fstat(file.fileno()).st_size
+    if suffix == ".webm":
+        return header.startswith(b"\x1a\x45\xdf\xa3") and b"\x42\x82\x84webm" in header
+    return False
+
+
 def finding_video(base: Path, value: str) -> str:
     if not value:
         return ""
     path, message = media_file(base, value, "录像缺失 / Video not found")
-    return video_link(base, path) if path else message
+    if path is None:
+        return message
+    suffix = path.suffix.lower()
+    if suffix in (*VIDEO_SUFFIXES, ".webm"):
+        try:
+            with path.open("rb") as file:
+                if valid_media_header(file, suffix):
+                    return video_link(base, path)
+        except OSError:
+            pass
+    return '<p class="missing">Invalid video file</p>'
 
 
-def interaction_evidence(base: Path, values) -> tuple[bool, str]:
+def evidence_digest(path):
+    suffix = path.suffix.lower()
+    if suffix not in IMAGE_SIGNATURES and suffix not in VIDEO_SUFFIXES:
+        return None
+    try:
+        with path.open("rb") as file:
+            if not valid_media_header(file, suffix):
+                return None
+            file.seek(0)
+            digest = hashlib.sha256()
+            for block in iter(lambda: file.read(1024 * 1024), b""):
+                digest.update(block)
+            return digest.digest()
+    except OSError:
+        return None
+
+
+def interaction_evidence(base: Path, values) -> tuple[bool, set, str]:
     if not isinstance(values, list) or not values:
-        return False, ""
+        return False, set(), ""
     valid = True
+    digests = set()
     sources = []
     for value in values:
         path, message = media_file(base, value, "凭据缺失 / Evidence not found")
-        mime = mime_type(path) if path else ""
-        if mime.startswith("image/"):
-            sources.append(image(path))
-        elif mime.startswith("video/"):
-            sources.append(video_link(base, path))
-        else:
+        digest = evidence_digest(path) if path else None
+        if digest is None:
             valid = False
             sources.append(message or '<p class="missing">Invalid evidence media type</p>')
-    return valid, "".join(sources)
+        else:
+            digests.add(digest)
+            if path.suffix.lower() in IMAGE_SIGNATURES:
+                sources.append(image(path))
+            else:
+                sources.append(video_link(base, path))
+    return valid, digests, "".join(sources)
 
 
-def finding_card(base, finding) -> str:
+def finding_card(base, finding, platform) -> str:
     name, color = SEVERITY.get(finding.get("severity"), ("备注 / Note", "#5f6368"))
     status = finding_status(finding)
     basis = finding.get("basis")
@@ -235,7 +327,8 @@ def finding_card(base, finding) -> str:
 <article class="card" style="border-left-color:{color}">
   <header><span class="sev" style="background:{color}">{name}</span>
     <span class="chip">{esc(STATUS.get(status, status))}</span>
-    <b>{esc(finding.get('title'))}</b> <span class="screen">{esc(finding.get('screen'))}</span></header>
+    <b>{esc(finding.get('title'))}</b> <span class="screen">{esc(finding.get('screen'))}</span>
+    {f'<span class="chip">{esc(platform)}</span>' if platform else ""}</header>
   {f"<p><b>依据 / Basis</b> {esc(BASIS.get(basis, basis))}</p>" if basis else ""}
   {f"<p><b>复现次数 / Repro count</b> {esc(repro)}</p>" if repro is not None else ""}
   {f'<ol class="steps">{steps}</ol>' if steps else ""}
@@ -244,6 +337,80 @@ def finding_card(base, finding) -> str:
   {finding_video(base, finding.get('video'))}
   {shot(base, finding.get('screenshot'), rows(finding, 'boxes', dict), color)}
 </article>"""
+
+
+def report_platforms(value) -> tuple[list, list]:
+    candidates = value if isinstance(value, list) else [value]
+    platforms = list(dict.fromkeys(name for name in candidates if name in PLATFORMS))
+    valid = bool(platforms) and all(name in PLATFORMS for name in candidates)
+    return platforms, [] if valid else ["platform missing or invalid"]
+
+
+def coverage_summary(base, coverage, platforms):
+    screens_by_digest = defaultdict(set)
+    inspected = []
+    for row, platform in zip(coverage, platforms):
+        screen = row.get("screen")
+        screen = screen.strip() if isinstance(screen, str) else ""
+        claimed = row.get("interact") is True
+        valid, digests, evidence_html = interaction_evidence(base, row.get("evidence"))
+        identity = (platform, screen)
+        if claimed and screen:
+            for digest in digests:
+                screens_by_digest[digest].add(identity)
+        inspected.append((row, platform, claimed, valid and bool(screen), digests, evidence_html))
+
+    reused = {digest for digest, screens in screens_by_digest.items() if len(screens) > 1}
+    interactions = defaultdict(list)
+    coverage_rows = []
+    for row, platform, claimed, valid, digests, evidence_html in inspected:
+        if not claimed:
+            status = "not clicked"
+        elif digests & reused:
+            status = "reused"
+            evidence_html += '<p class="missing">Reused interaction evidence</p>'
+        elif not valid:
+            status = "invalid"
+        else:
+            status = "clicked"
+        interactions[platform].append(status)
+        checks = "".join(f"<td>{checkmark(value)}</td>" for value in (
+            row.get("look"), status == "clicked", row.get("states"), row.get("variants"),
+        ))
+        coverage_rows.append(
+            f"<tr><th scope='row'>{esc(row.get('screen'))}</th>{checks}"
+            f"<td>{esc(row.get('note'))}</td><td>{evidence_html}</td><td>{esc(platform)}</td></tr>"
+        )
+    return interactions, coverage_rows
+
+
+def overall_result(results, blockers, unassigned_serious):
+    if unassigned_serious:
+        return "SERIOUS", f"{unassigned_serious} serious without a declared platform"
+    worst = max((result.verdict for result in results.values()), key=VERDICT_RANK.index)
+    if blockers and worst != "SERIOUS":
+        reasons = list(blockers)
+        reasons.extend(f"{name}: {test.reason}" for name, test in results.items()
+                       if test.verdict == "INCOMPLETE")
+        return "INCOMPLETE", " / ".join(reasons)
+    if len(results) == 1:
+        return worst, next(iter(results.values())).reason
+    return worst, " / ".join(f"{name}: {test.reason}" for name, test in results.items()
+                             if test.verdict == worst)
+
+
+def access_details(data, platform, result, show_platform):
+    title = ""
+    if show_platform:
+        title = (f"<h3>{esc(platform)} · {result.verdict}</h3><p>{esc(result.reason)}</p>"
+                 f"<p>clicked {result.clicked} of {result.total} screens</p>")
+    access_note = platform_value(data, "access_note", platform)
+    note = f"<p><b>备注 / Note</b> {esc(access_note)}</p>" if access_note else ""
+    proof = esc(platform_value(data, "demo_data_proof", platform)) or "未记录 / Unrecorded"
+    return f"""{title}
+<p><b>级别 / Level</b> {result.level or "?"} · {ACCESS.get(result.level, "未知 / Unknown")}</p>
+<p><b>演示数据凭据 / Demo data proof</b> {proof}</p>
+{note}"""
 
 
 def task_card(base, task) -> str:
@@ -274,7 +441,7 @@ def user_view_card(base, view) -> str:
 </article>"""
 
 
-def build(report_dir: Path) -> tuple[Path, str]:
+def build(report_dir: Path) -> tuple[Path, str, str]:
     data = json.loads((report_dir / "findings.json").read_text(encoding="utf-8"))
     if not isinstance(data, dict):
         raise ValueError("expected a JSON object")
@@ -282,13 +449,49 @@ def build(report_dir: Path) -> tuple[Path, str]:
     findings = sorted(rows(data, "findings", dict), key=lambda f: order.get(f.get("severity"), len(order)))
     coverage = rows(data, "coverage", dict)
     base = report_dir.resolve()
-    blockers = []
-    level, cap_note = verify_access(base, data, blockers)
-    demo_proof = data.get("demo_data_proof")
-    has_demo_proof = isinstance(demo_proof, str) and bool(demo_proof.strip())
-    if not has_demo_proof:
-        blockers.append("demo_data_proof missing")
-    access_number = str(level) if level is not None else "?"
+    declared = data.get("platform")
+    platforms, blockers = report_platforms(declared)
+    default = declared if declared in PLATFORMS else None
+
+    def assigned_platform(row):
+        value = row.get("platform", default)
+        return value if value in platforms else None
+
+    findings_by_platform = defaultdict(list)
+    for finding in findings:
+        findings_by_platform[assigned_platform(finding)].append(finding)
+    interactions, coverage_rows = coverage_summary(base, coverage, map(assigned_platform, coverage))
+    preflight_error = ""
+    try:
+        preflight = read_preflight(base)
+    except ValueError as error:
+        preflight, preflight_error = None, str(error)
+
+    if platforms:
+        if None in interactions:
+            blockers.append("coverage rows without a declared platform")
+        if None in findings_by_platform:
+            blockers.append("findings without a declared platform")
+        results = {
+            name: summarize_platform(data, name, findings_by_platform[name],
+                                     interactions[name], preflight, preflight_error)
+            for name in platforms
+        }
+        result, reason = overall_result(results, blockers, serious_count(findings_by_platform[None]))
+    else:
+        fallback = summarize_platform(data, None, findings, interactions[None],
+                                      preflight, preflight_error, blockers)
+        results = {None: fallback}
+        result, reason = fallback.verdict, fallback.reason
+
+    if len(results) == 1:
+        only_result = next(iter(results.values()))
+        access_summary = f", access level {only_result.level or '?'}"
+    else:
+        access_summary = ""
+    clicked = sum(test.clicked for test in results.values())
+    access_html = "".join(access_details(data, name, test, len(results) > 1)
+                          for name, test in results.items())
     titles = [esc(f["title"]) for f in findings if f.get("title")]
     top_titles = " · ".join(titles[:3])
     counts = " ".join(
@@ -296,40 +499,15 @@ def build(report_dir: Path) -> tuple[Path, str]:
         f'{sum(f.get("severity") == severity for f in findings)}</span>'
         for severity, (name, color) in SEVERITY.items()
     )
-    meta = [data.get(key) for key in ("tested_at", "build", "commit", "mode", "platform")]
+    meta = [data.get(key) for key in ("tested_at", "build", "commit", "mode")]
+    meta.extend(platforms)
     meta.extend(rows(data, "platforms", str))
     metadata = " · ".join(esc(value) for value in meta if value)
 
-    coverage_rows = []
-    clicked = 0
-    unsupported = 0
-    for row in coverage:
-        valid_evidence, evidence_html = interaction_evidence(base, row.get("evidence"))
-        claimed = row.get("interact") is True
-        interacted = claimed and valid_evidence
-        clicked += interacted
-        unsupported += claimed and not valid_evidence
-        checks = "".join(f"<td>{checkmark(value)}</td>" for value in (
-            row.get("look"), interacted, row.get("states"), row.get("variants"),
-        ))
-        coverage_rows.append(
-            f"<tr><th scope='row'>{esc(row.get('screen'))}</th>{checks}"
-            f"<td>{esc(row.get('note'))}</td><td>{evidence_html}</td></tr>"
-        )
-    if not coverage:
-        blockers.append("no coverage recorded")
-    elif clicked < len(coverage):
-        reason = f"{count_screens(len(coverage) - clicked)} not clicked"
-        if unsupported:
-            reason += f" ({unsupported} with missing or invalid interaction evidence)"
-        blockers.append(reason)
-    result, reason = verdict(findings, blockers, has_demo_proof, len(coverage))
-    if cap_note:
-        reason += f" / {cap_note}"
     tasks = "".join(task_card(base, task) for task in rows(data, "tasks", dict))
     views = sorted(rows(data, "user_views", dict), key=lambda view: view.get("understood") is True)
     views_html = "".join(user_view_card(base, view) for view in views)
-    finding_cards = "".join(finding_card(base, finding) for finding in findings)
+    finding_cards = "".join(finding_card(base, finding, assigned_platform(finding)) for finding in findings)
     screens = []
     for screen in rows(data, "screens", dict):
         screens.append(
@@ -369,20 +547,18 @@ thead th{{background:#e9eaec}} .yes{{color:#146c43}} .no{{color:#b42318}}
 <div class="meta">{metadata}</div>
 <section class="verdict {result.lower()}" aria-label="结论 / Verdict">
   <p><strong>{VERDICT_LABEL[result]} / {result}</strong> · {esc(reason)}</p>
-  <p><b>覆盖 / Coverage</b> · clicked {clicked} of {len(coverage)} screens, access level {access_number}</p>
+  <p><b>覆盖 / Coverage</b> · clicked {clicked} of {len(coverage)} screens{access_summary}</p>
   <p><b>主要发现 / Top findings</b> · {top_titles or "无 / None"}</p>
 </section>
 <p>{esc(data.get('summary'))}</p>
 <h2>访问 / Access</h2>
-<p><b>级别 / Level</b> {access_number} · {ACCESS.get(level, "未知 / Unknown")}</p>
-<p><b>演示数据凭据 / Demo data proof</b> {esc(data.get('demo_data_proof')) or "未记录 / Unrecorded"}</p>
-{f"<p><b>备注 / Note</b> {esc(data['access_note'])}</p>" if data.get("access_note") else ""}
+{access_html}
 <h2>覆盖 / Coverage</h2>
 <div class="table-wrap"><table>
 <thead><tr><th scope="col">界面 / Screen</th><th scope="col">查看 / Look</th><th scope="col">交互 / Interact</th>
 <th scope="col">状态 / States</th><th scope="col">变体 / Variants</th><th scope="col">备注 / Note</th>
-<th scope="col">交互凭据 / Interaction evidence</th></tr></thead>
-<tbody>{"".join(coverage_rows) or '<tr><td colspan="7">未记录 / None recorded</td></tr>'}</tbody>
+<th scope="col">交互凭据 / Interaction evidence</th><th scope="col">平台 / Platform</th></tr></thead>
+<tbody>{"".join(coverage_rows) or '<tr><td colspan="8">未记录 / None recorded</td></tr>'}</tbody>
 </table></div>
 <h2>用户任务 / User tasks</h2>
 {tasks or empty}
@@ -397,7 +573,8 @@ thead th{{background:#e9eaec}} .yes{{color:#146c43}} .no{{color:#b42318}}
 </body></html>"""
     out = report_dir / "report.html"
     out.write_text(page, encoding="utf-8")
-    return out, f"VERDICT: {result} - {reason}"
+    platform_line = " ".join(f"{name}={results[name].verdict}" for name in platforms)
+    return out, f"VERDICT: {result} - {reason}", f"PLATFORMS: {platform_line}".rstrip()
 
 
 def main() -> int:
@@ -405,11 +582,12 @@ def main() -> int:
         print("Usage: python3 make_report.py <report-dir>", file=sys.stderr)
         return 2
     try:
-        out, verdict_line = build(Path(sys.argv[1]).expanduser())
+        out, verdict_line, platform_line = build(Path(sys.argv[1]).expanduser())
     except (OSError, TypeError, ValueError) as error:
         print(f"Could not build report from findings.json: {error}", file=sys.stderr)
         return 2
     print(verdict_line)
+    print(platform_line)
     print(out)
     return 0
 

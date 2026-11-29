@@ -52,14 +52,20 @@ Names: `<slug>` is a short kebab-case name of the feature, `<base>` the default 
 
 **3.7 Review and UI test, at the same time.** In the feature workspace:
 - the **Reviewer** (`reviewer` brief, Codex, its own agent window): the goal, the plan, review against `origin/<base>`;
-- the **UI tester** (`ui_tester` brief, Terra), only if there were UI tasks: the goal and the screens touched.
+- the **UI tester** (`ui_tester` brief, Terra), only if there were UI tasks. Give it the goal, the screens touched and each platform to test (`macos`, `ios`, or `web`).
 
-Their first line is the verdict: `REVIEW: PASS` / `REVIEW: CHANGES`, `VERDICT: PASS` / `VERDICT: SERIOUS` / `VERDICT: INCOMPLETE` (the UI tester's line comes from its report script). If a UI test was required, treat a missing or unreadable `VERDICT:` line as INCOMPLETE.
+The reviewer returns `REVIEW: PASS` or `REVIEW: CHANGES` on its first line.
+For the UI tester, read the first line as the overall `VERDICT:` and check
+its second line, `PLATFORMS:`, for a verdict for every requested platform.
+Treat a missing or unreadable overall verdict, or any requested platform
+with a missing or unreadable verdict, as INCOMPLETE coverage. Act on any
+SERIOUS findings through the fix loop.
 
 **3.8 Fix loop.** For an INCOMPLETE UI test, including a missing or unreadable
-verdict, tell the user what could not be verified and why. Ask whether to
-clear the blocker and re-test or explicitly approve shipping with incomplete
-UI coverage. Require a passing re-test or that approval before shipping.
+overall or requested platform verdict, tell the user what could not be
+verified and why. Ask whether to clear the blocker and re-test or explicitly
+approve shipping with incomplete UI coverage. Require a passing re-test or
+that approval before shipping.
 For a review of `CHANGES` or a UI test of `SERIOUS`, create (or
 reuse) a **Fixer** (Codex, `developer` brief) in the feature workspace with
 every serious finding verbatim: "fix each at its root cause, then commit".
