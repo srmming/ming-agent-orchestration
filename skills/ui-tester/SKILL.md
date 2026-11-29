@@ -53,9 +53,9 @@ Its first line is `ACCESS: level <1|2|3> - <missing items>`. The levels:
 2. **Scripted UI tests**: XCUITest written in a **temporary copy** of the repository (never in the repo itself), or Playwright.
 3. **Static only**: offscreen renders or screenshots, no interaction.
 
-The script computes this level from desktop and Simulator access only: level 1 needs Accessibility and Screen Recording for the calling process; level 2 needs Xcode tools plus a booted Simulator or Xcode automation mode; otherwise level 3. Browsers are listed but do not raise the level. Record as `access_level` the level you actually tested at (driving a real browser window counts as 1).
+The script only checks desktop and Simulator access; browsers are listed but do not raise its level. Record as `access_level` the level you actually tested at (driving a real browser window counts as 1), plus an `access_note`.
 
-If you are below level 1, tell the human in one line what is missing and how to grant it (the preflight prints the System Settings path), then go on at the best level you have. Record `access_level` and `access_note`. **Level 3 can never be a PASS**; the report script enforces this.
+Below level 1, tell the human in one line what is missing and how to grant it (the preflight prints the System Settings path), then go on at the best level you have. **Level 3 can never be a PASS**.
 
 ## 4. Prove demo data, then test everything
 
@@ -127,9 +127,7 @@ Take a screenshot of each screen even when it is fine, and of each problem at th
 
 ## 9. Report
 
-Make the report directory outside the repository: `~/ui-test-reports/<app>-<YYYYMMDD-HHMM>/`, screenshots in `shots/`, videos next to them. Write `findings.json` in the v2 format documented at the top of `scripts/make_report.py`: `app`, `build`, `commit`, `tested_at`, `platforms`, `mode`, `access_level`, `access_note`, `demo_data_proof`, `summary`, `coverage`, `tasks`, `user_views`, `screens`, `not_tested`, `findings`.
-
-For each finding: `severity`, `status`, `basis`, `screen`, `title`, `steps`, `expected`, `actual`, `repro_count`, `screenshot`, `video`, and `boxes` around the problem in fractions (0–1) of the screenshot's width and height (estimate generously).
+Make the report directory outside the repository: `~/ui-test-reports/<app>-<YYYYMMDD-HHMM>/`, screenshots in `shots/`, videos next to them. Write `findings.json` in the format documented at the top of `scripts/make_report.py`. Draw each finding's `boxes` generously around the problem.
 
 Build it:
 

@@ -102,7 +102,7 @@ Colors: red = waits for you · grey = script, no AI · blue = Codex · beige = C
 | `skills/ming-orchestration/references/roles/` | The brief each agent gets as its system prompt |
 | `skills/ming-orchestration/scripts/` | `open-pr.sh`, `wait-ci.sh`, `merge-pr.sh`: first line is the verdict |
 | `skills/quick-fix/` | Quick fix as its own skill: Codex fixes, Codex reviews, PR, CI, merge |
-| `skills/ui-tester/` | The UI tester as a standalone skill: a permission preflight, user tasks as a newcomer, every screen with a "would a user get this in 3 seconds" view, and `make_report.py` (annotated, self-contained HTML report that computes the verdict: PASS, SERIOUS, or INCOMPLETE when too little could be tested) |
+| `skills/ui-tester/` | The UI tester as a standalone skill: permission preflight, newcomer tasks, a 3-second user view per screen, and `make_report.py` (self-contained annotated HTML report; computes PASS, SERIOUS or INCOMPLETE) |
 | `docs/flowchart.html` | The flowchart, English / 简体中文 |
 
 ## Install

@@ -102,7 +102,7 @@ flowchart LR
 | `skills/ming-orchestration/references/roles/` | 每个 agent 拿到的角色说明 |
 | `skills/ming-orchestration/scripts/` | `open-pr.sh`、`wait-ci.sh`、`merge-pr.sh`：第一行就是结论 |
 | `skills/quick-fix/` | 快修单独一个技能：Codex 改、Codex 审、提 PR、等 CI、合并 |
-| `skills/ui-tester/` | 界面测试员技能：先查权限，再以新用户身份做常见任务，每个界面都写「用户 3 秒内看不看得懂」；附 `make_report.py`（生成带标注、可单独发送的 HTML 报告，并由脚本给出结论：PASS 通过、SERIOUS 有严重问题、INCOMPLETE 没测全） |
+| `skills/ui-tester/` | 界面测试员技能：先查权限，以新用户身份做常见任务，每个界面写「3 秒看不看得懂」；附 `make_report.py`（生成带标注、可单独发送的 HTML 报告，并给出结论 PASS / SERIOUS / INCOMPLETE） |
 | `docs/flowchart.html` | 流程图，中英切换 |
 
 ## 安装

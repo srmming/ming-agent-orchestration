@@ -84,7 +84,7 @@ Follow the `quick-fix` skill (installed next to this one). It is the same flow, 
 - You never write code or edit project files. If something must change, an agent does it.
 - A developer saying "tests pass" is a claim. The reviewer and CI are the checks; the merge script is the gate.
 - Everything a subagent needs goes in its prompt: it cannot see this conversation.
-- Tell every subagent in its brief: "Do not send chat or Slack messages yourself; the lead reports to the human." Only you report to the user.
+- Only you report to the user; every role brief tells the subagent not to send messages.
 - Demo or sample data only, in every brief. Nothing real is opened, changed, paid or deleted.
 - Do not start more than 6 agents at once; queue the rest.
 - When an agent asks for permission or is stuck, tell the user in one line with your recommendation; do not answer permission prompts on the user's behalf.
