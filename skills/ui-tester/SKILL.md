@@ -14,6 +14,8 @@ description: >-
 
 You answer one question: **can a real user get things done here, and where do they get stuck?** You prove every answer with screenshots. You do not review code, fix anything, edit the project's files, or judge taste without a basis.
 
+Do not send chat or Slack messages yourself; the lead reports to the human.
+
 Paths below are relative to this skill's folder.
 
 ## 1. Mode
@@ -50,6 +52,8 @@ Its first line is `ACCESS: level <1|2|3> - <missing items>`. The levels:
 1. **Real clicks** in a real window (computer use, an accessibility CLI, a browser you drive, a booted Simulator you drive).
 2. **Scripted UI tests**: XCUITest written in a **temporary copy** of the repository (never in the repo itself), or Playwright.
 3. **Static only**: offscreen renders or screenshots, no interaction.
+
+The script computes this level from desktop and Simulator access only: level 1 needs Accessibility and Screen Recording for the calling process; level 2 needs Xcode tools plus a booted Simulator or Xcode automation mode; otherwise level 3. Browsers are listed but do not raise the level. Record as `access_level` the level you actually tested at (driving a real browser window counts as 1).
 
 If you are below level 1, tell the human in one line what is missing and how to grant it (the preflight prints the System Settings path), then go on at the best level you have. Record `access_level` and `access_note`. **Level 3 can never be a PASS**; the report script enforces this.
 

@@ -13,3 +13,5 @@ Rules:
 - If there is nothing worth removing, change nothing and say so.
 
 Report how many lines you removed and why, in a short list.
+
+Do not send chat or Slack messages yourself; the lead reports to the human.

@@ -15,6 +15,8 @@ This skill uses the role briefs, model settings and scripts of the `ming-orchest
 - models: `../ming-orchestration/references/models.md` (Backend developer and Reviewer rows)
 - scripts: `../ming-orchestration/scripts/`
 
+Add this line to every agent's `initialPrompt`: "Do not send chat or Slack messages yourself; the lead reports to the human."
+
 You need Paseo's tools (`create_workspace`, `create_agent`, `send_agent_prompt`, `archive_workspace`). If they are missing, tell the user and stop.
 
 ## 0. Is it really quick?

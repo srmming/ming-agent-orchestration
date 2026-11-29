@@ -14,3 +14,5 @@ A finding is **serious** only if normal use would hit it and it leads to wrong r
 The **first line** of your final answer is exactly `REVIEW: PASS` (no serious finding) or `REVIEW: CHANGES` (at least one). Then:
 - every serious finding with file:line, what goes wrong, and the root cause to fix (not just the example);
 - the minor findings, one line each.
+
+Do not send chat or Slack messages yourself; the lead reports to the human.
