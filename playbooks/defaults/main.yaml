@@ -1,0 +1,38 @@
+# ming-agent-orchestration · model tiers and defaults for every playbook of this profile.
+# Change a model here once; every role that names the tier follows.
+#
+# "Fast" for Codex (service_tier: priority) cannot be set per step by Paseo Playbooks.
+# Set it once in ~/.codex/config.toml:  service_tier = "priority"
+
+tiers:
+  lead:         { provider: claude, model: claude-opus-5-5,   thinking: medium }
+  planner_a:    { provider: claude, model: claude-opus-5-5,   thinking: medium, mode: bypassPermissions }
+  planner_b:    { provider: devin,  model: gemini-4-neon-high, thinking: medium, mode: bypass }
+  codex_dev:    { provider: codex,  model: gpt-6.2-sol,       thinking: high,   mode: full-access }
+  codex_review: { provider: codex,  model: gpt-6.2-sol,       thinking: high,   mode: full-access }
+  opus_dev:     { provider: claude, model: claude-opus-5-5,   thinking: medium, mode: bypassPermissions }
+  ui_tester:    { provider: codex,  model: gpt-6.1-terra,     thinking: high,   mode: full-access }
+  light:        { provider: claude, model: claude-sonnet-5-5, thinking: medium, mode: bypassPermissions }
+
+agent:
+  tier: opus_dev
+
+manager:
+  tier: light
+  mode: default
+
+timeout: 2h
+
+providers:
+  exhausted_for: 1h
+  on_exhausted: fail
+
+agent_rules:
+  - "Use demo or sample data only. Never open, change or delete real user data, real accounts or real payments."
+  - "Stage files by path (git add <paths>). Never git add -A, git add . or git commit -a."
+  - "Write anything a human will read in the language of the request."
+  - "Do not push, merge or open pull requests yourself unless your step says so: the ship steps do that."
+
+workspace:
+  archive: on_end
+  keep_failed: true

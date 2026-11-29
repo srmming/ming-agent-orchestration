@@ -36,15 +36,18 @@ h1{font-size:22px;margin:0 0 4px} h2{font-size:17px;margin:32px 0 8px}
   sure -- no --&gt; split
   kind -- no --&gt; split[&quot;Split into tasks&lt;br/&gt;one branch + worktree each&quot;]:::claude
 
-  split --&gt; be[&quot;Backend developer&lt;br/&gt;Codex GPT-6.2 Sol · high · fast&quot;]:::codex
-  split --&gt; fe[&quot;UI developer&lt;br/&gt;Opus 5.5 · medium&quot;]:::claude
-  be --&gt; slim
-  fe --&gt; slim[&quot;Slimmer: what code can be removed&lt;br/&gt;Opus 5.5 · medium&quot;]:::claude
+  split --&gt; be[&quot;Backend developers, in parallel&lt;br/&gt;Codex GPT-6.2 Sol · high · fast&quot;]:::codex
+  be --&gt; mb[&quot;Merge backend branches&quot;]:::claude
+  mb --&gt; fe[&quot;UI developers, in parallel, on top of the backend&lt;br/&gt;Opus 5.5 · medium&quot;]:::claude
+  fe --&gt; mu[&quot;Merge UI branches&quot;]:::claude
+  mu --&gt; slim[&quot;Slimmer: what code can be removed&lt;br/&gt;Opus 5.5 · medium&quot;]:::claude
 
   slim --&gt; review[&quot;Reviewer (own window)&lt;br/&gt;Codex GPT-6.2 Sol · high · fast · read-only&quot;]:::codex
   slim --&gt; uitest[&quot;UI tester: uses every screen like a user&lt;br/&gt;GPT-6.1 Terra · high · fast&lt;br/&gt;annotated screenshots → HTML report&quot;]:::codex
-  review -- &quot;fail (max 2 rounds)&quot; --&gt; split
-  uitest -- &quot;serious issue (max 2 rounds)&quot; --&gt; split
+  review -- &quot;fail (max 2 rounds)&quot; --&gt; fixf[&quot;Fix the findings&lt;br/&gt;Codex GPT-6.2 Sol&quot;]:::codex
+  uitest -- &quot;serious issue (max 2 rounds)&quot; --&gt; fixf
+  fixf --&gt; review
+  fixf --&gt; uitest
   review --&gt; pr
   uitest --&gt; pr[&quot;Open PR&quot;]:::script
   review -. &quot;still failing after 2&quot; .-&gt; stuck[&quot;Stop and ask you&quot;]:::you
@@ -91,15 +94,18 @@ h1{font-size:22px;margin:0 0 4px} h2{font-size:17px;margin:32px 0 8px}
   sure -- 没有 --&gt; split
   kind -- 否 --&gt; split[&quot;拆成几个任务&lt;br/&gt;每个任务一个分支 + 独立工作副本&quot;]:::claude
 
-  split --&gt; be[&quot;后端开发&lt;br/&gt;Codex GPT-6.2 Sol · 高 · 快速&quot;]:::codex
-  split --&gt; fe[&quot;界面开发&lt;br/&gt;Opus 5.5 · 中&quot;]:::claude
-  be --&gt; slim
-  fe --&gt; slim[&quot;减负：看哪些代码能删&lt;br/&gt;Opus 5.5 · 中&quot;]:::claude
+  split --&gt; be[&quot;后端开发（多个任务并行）&lt;br/&gt;Codex GPT-6.2 Sol · 高 · 快速&quot;]:::codex
+  be --&gt; mb[&quot;合并后端分支&quot;]:::claude
+  mb --&gt; fe[&quot;界面开发（多个任务并行，在后端之上）&lt;br/&gt;Opus 5.5 · 中&quot;]:::claude
+  fe --&gt; mu[&quot;合并界面分支&quot;]:::claude
+  mu --&gt; slim[&quot;减负：看哪些代码能删&lt;br/&gt;Opus 5.5 · 中&quot;]:::claude
 
   slim --&gt; review[&quot;审核（单独窗口）&lt;br/&gt;Codex GPT-6.2 Sol · 高 · 快速 · 只读&quot;]:::codex
   slim --&gt; uitest[&quot;界面测试员：像用户一样点每个界面&lt;br/&gt;GPT-6.1 Terra · 高 · 快速&lt;br/&gt;问题截图标注 → HTML 报告&quot;]:::codex
-  review -- &quot;不过（最多 2 轮）&quot; --&gt; split
-  uitest -- &quot;严重问题（最多 2 轮）&quot; --&gt; split
+  review -- &quot;不过（最多 2 轮）&quot; --&gt; fixf[&quot;按问题修改&lt;br/&gt;Codex GPT-6.2 Sol&quot;]:::codex
+  uitest -- &quot;严重问题（最多 2 轮）&quot; --&gt; fixf
+  fixf --&gt; review
+  fixf --&gt; uitest
   review --&gt; pr
   uitest --&gt; pr[&quot;提 PR&quot;]:::script
   review -. &quot;2 轮还不过&quot; .-&gt; stuck[&quot;停下问你&quot;]:::you

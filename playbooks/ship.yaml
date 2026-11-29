@@ -1,0 +1,65 @@
+title: Ship
+description: Opens the pull request, waits for CI (a script, no agent), sends CI failures to Codex, then merges. Used by feature.yaml and quickfix.yaml.
+hidden: true
+
+inputs:
+  request: { type: string, required: true }
+  base_branch: { type: string, default: main }
+  merge_mode: { type: enum, values: [auto, manual], default: auto }
+
+outputs:
+  pr_url: { type: string }
+
+steps:
+  - id: open_pr
+    title: Open PR
+    script: { run: open-pr.sh }
+    inputs: [request, base_branch]
+    outputs:
+      pr_url: { type: string }
+      pr_number: { type: number }
+      branch: { type: string }
+    retries: 1
+    timeout: 10m
+
+  - id: ci_fix
+    title: Fix CI (Codex)
+    needs: [open_pr]
+    when: { loop: ">=1" }
+    role:
+      name: developer
+      prompt: |
+        CI failed on {{ inputs.pr_url }} (branch {{ inputs.branch }}).
+        Read the failing checks (gh pr checks, gh run view --log-failed), fix the cause in {{ worktree }},
+        commit, and push the branch: git -C {{ worktree }} push origin HEAD:{{ inputs.branch }}
+    inputs: [pr_url, branch]
+
+  - id: wait_ci
+    title: Wait for CI
+    needs: [ci_fix]
+    script: { run: wait-ci.sh, poll: 2m }
+    inputs: [pr_number]
+    outcomes: [passed, failed]
+    on:
+      failed: { goto: ci_fix, max_loops: 3 }
+    timeout: 3h
+
+  - id: merge_gate
+    title: You merge
+    needs: [wait_ci]
+    when: { merge_mode: manual }
+    gate:
+      question: "CI passed on {{ steps.open_pr.outputs.pr_url }}. Merge it?"
+      choices:
+        merge: { label: Merge, color: success }
+        hold: { label: Not now, comment: optional }
+    on:
+      hold: end
+
+  - id: merge
+    title: Merge
+    needs: [merge_gate]
+    script: { run: merge-pr.sh }
+    inputs: [pr_number]
+    retries: 1
+    timeout: 10m

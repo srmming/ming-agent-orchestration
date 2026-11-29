@@ -1,0 +1,3 @@
+title: Lead planner
+readonly: true
+agent: { tier: lead }

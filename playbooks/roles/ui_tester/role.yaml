@@ -1,0 +1,3 @@
+title: UI tester (Terra)
+readonly: true
+agent: { tier: ui_tester }

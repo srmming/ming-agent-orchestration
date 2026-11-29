@@ -1,0 +1,38 @@
+title: UI task
+description: One UI task, developed by Opus in its own worktree, on top of the merged backend work. Started by deliver.yaml, one run per task.
+hidden: true
+isolation: worktree
+manager:
+  prompt: This run is one task of a larger change. Accept the step only when it reports a branch with at least one commit.
+
+inputs:
+  task: { type: string, required: true }
+  detail: { type: string, required: true }
+  plan: { type: string, required: true }
+  start_from: { type: string, default: "" }
+
+outputs:
+  branch: { type: string }
+
+steps:
+  - id: implement
+    title: UI developer (Opus)
+    role:
+      name: ui_developer
+      prompt: |
+        Your task: {{ inputs.task }}
+
+        Details:
+        {{ inputs.detail }}
+
+        The whole plan (other developers do the other tasks in parallel, do not do them):
+        {{ inputs.plan }}
+
+        Start from the merged backend work: if "{{ inputs.start_from }}" is not empty, first run
+        git -C {{ worktree }} merge --no-edit {{ inputs.start_from }}
+        Then work in {{ worktree }} and commit there.
+    inputs: [task, detail, plan, start_from]
+    outputs:
+      branch: { type: string, description: Output of git branch --show-current in the worktree }
+    retries: 1
+    timeout: 2h
