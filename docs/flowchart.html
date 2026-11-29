@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<title>ming-agent-orchestration · flowchart</title>
+<style>
+body{font-family:-apple-system,"PingFang SC",sans-serif;margin:32px;color:#1d1d1f;background:#fafafa}
+h1{font-size:22px;margin:0 0 4px} h2{font-size:17px;margin:32px 0 8px}
+.sub{color:#6e6e73;font-size:13px}
+.card{background:#fff;border-radius:12px;padding:20px;box-shadow:0 1px 3px rgba(0,0,0,.08);overflow-x:auto}
+.toggle button{border:1px solid #ccc;background:#fff;border-radius:8px;padding:4px 12px;margin-right:6px;cursor:pointer}
+.toggle button.on{background:#1d1d1f;color:#fff}
+.lang{display:none} .lang.show{display:block}
+</style></head><body>
+<h1>ming-agent-orchestration</h1>
+<div class="sub" id="legend"></div>
+<p class="toggle"><button data-l="en">English</button><button data-l="zh">简体中文</button></p>
+<section class="lang" data-lang="en"><h2>1. Build a feature (main flow)</h2><div class="card"><pre class="mermaid">flowchart TD
+  classDef you fill:#fde2e2,stroke:#d33,color:#000
+  classDef claude fill:#f3e8dc,stroke:#b07a43,color:#000
+  classDef codex fill:#e3eefc,stroke:#3b78d8,color:#000
+  classDef devin fill:#e6f5ea,stroke:#3a9a55,color:#000
+  classDef script fill:#eeeeee,stroke:#888,color:#000
+
+  chat[&quot;Lead: talks and brainstorms with you&lt;br/&gt;only records task cards, never builds&quot;]:::claude
+  start{&quot;You said &amp;quot;start&amp;quot;?&quot;}:::you
+  chat --&gt; start
+  start -- no --&gt; chat
+  start -- yes --&gt; kind{&quot;Complex task?&quot;}
+
+  kind -- yes --&gt; planA[&quot;Planner A&lt;br/&gt;Opus 5.5 · medium · read-only&quot;]:::claude
+  kind -- yes --&gt; planB[&quot;Planner B&lt;br/&gt;Gemini 4 Neon · medium · read-only&quot;]:::devin
+  planA --&gt; merge[&quot;Lead compares both plans&lt;br/&gt;and merges them into one&quot;]:::claude
+  planB --&gt; merge
+  merge --&gt; sure{&quot;Anything unclear?&quot;}
+  sure -- yes --&gt; askYou[&quot;Stop and ask you&quot;]:::you
+  askYou --&gt; merge
+  sure -- no --&gt; split
+  kind -- no --&gt; split[&quot;Split into tasks&lt;br/&gt;one branch + worktree each&quot;]:::claude
+
+  split --&gt; be[&quot;Backend developer&lt;br/&gt;Codex GPT-6.2 Sol · high · fast&quot;]:::codex
+  split --&gt; fe[&quot;UI developer&lt;br/&gt;Opus 5.5 · medium&quot;]:::claude
+  be --&gt; slim
+  fe --&gt; slim[&quot;Slimmer: what code can be removed&lt;br/&gt;Opus 5.5 · medium&quot;]:::claude
+
+  slim --&gt; review[&quot;Reviewer (own window)&lt;br/&gt;Codex GPT-6.2 Sol · high · fast · read-only&quot;]:::codex
+  slim --&gt; uitest[&quot;UI tester: uses every screen like a user&lt;br/&gt;GPT-6.1 Terra · high · fast&lt;br/&gt;annotated screenshots → HTML report&quot;]:::codex
+  review -- &quot;fail (max 2 rounds)&quot; --&gt; split
+  uitest -- &quot;serious issue (max 2 rounds)&quot; --&gt; split
+  review --&gt; pr
+  uitest --&gt; pr[&quot;Open PR&quot;]:::script
+  review -. &quot;still failing after 2&quot; .-&gt; stuck[&quot;Stop and ask you&quot;]:::you
+
+  pr --&gt; ci[&quot;Wait for CI checks&lt;br/&gt;polled every 2 min&quot;]:::script
+  ci -- failed --&gt; fix[&quot;Developer fixes CI&lt;br/&gt;Codex GPT-6.2 Sol&quot;]:::codex
+  fix --&gt; ci
+  ci -- passed --&gt; mergeGate{&quot;Merge mode&quot;}
+  mergeGate -- full auto --&gt; auto[&quot;Auto-merge&quot;]:::script
+  mergeGate -- semi auto --&gt; youMerge[&quot;You click merge&quot;]:::you
+  auto --&gt; done
+  youMerge --&gt; done[&quot;Wrap-up: update task card, send report&quot;]:::claude
+</pre></div><h2>2. Quick fix (short flow)</h2><div class="card"><pre class="mermaid">flowchart LR
+  classDef you fill:#fde2e2,stroke:#d33,color:#000
+  classDef codex fill:#e3eefc,stroke:#3b78d8,color:#000
+  classDef script fill:#eeeeee,stroke:#888,color:#000
+  classDef claude fill:#f3e8dc,stroke:#b07a43,color:#000
+  q[&quot;You: &amp;quot;quick fix: …&amp;quot;&quot;]:::you --&gt; dev[&quot;Developer&lt;br/&gt;Codex GPT-6.2 Sol · high · fast&quot;]:::codex
+  dev --&gt; rev[&quot;Reviewer&lt;br/&gt;Codex GPT-6.2 Sol · read-only&quot;]:::codex
+  rev -- fail --&gt; dev
+  rev --&gt; pr2[&quot;Open PR → wait for CI → merge&quot;]:::script
+  pr2 --&gt; end2[&quot;Send report&quot;]:::claude
+</pre></div></section>
+<section class="lang" data-lang="zh"><h2>一、做功能（主流程）</h2><div class="card"><pre class="mermaid">flowchart TD
+  classDef you fill:#fde2e2,stroke:#d33,color:#000
+  classDef claude fill:#f3e8dc,stroke:#b07a43,color:#000
+  classDef codex fill:#e3eefc,stroke:#3b78d8,color:#000
+  classDef devin fill:#e6f5ea,stroke:#3a9a55,color:#000
+  classDef script fill:#eeeeee,stroke:#888,color:#000
+
+  chat[&quot;负责人：陪你聊、一起构思&lt;br/&gt;只记录成任务卡，不动手&quot;]:::claude
+  start{&quot;你说「开始做」？&quot;}:::you
+  chat --&gt; start
+  start -- 没说 --&gt; chat
+  start -- 说了 --&gt; kind{&quot;复杂任务？&quot;}
+
+  kind -- 是 --&gt; planA[&quot;规划 A&lt;br/&gt;Opus 5.5 · 中 · 只读&quot;]:::claude
+  kind -- 是 --&gt; planB[&quot;规划 B&lt;br/&gt;Gemini 4 Neon · 中 · 只读&quot;]:::devin
+  planA --&gt; merge[&quot;负责人对比两份方案&lt;br/&gt;合成一份&quot;]:::claude
+  planB --&gt; merge
+  merge --&gt; sure{&quot;有拿不准的？&quot;}
+  sure -- 有 --&gt; askYou[&quot;停下问你&quot;]:::you
+  askYou --&gt; merge
+  sure -- 没有 --&gt; split
+  kind -- 否 --&gt; split[&quot;拆成几个任务&lt;br/&gt;每个任务一个分支 + 独立工作副本&quot;]:::claude
+
+  split --&gt; be[&quot;后端开发&lt;br/&gt;Codex GPT-6.2 Sol · 高 · 快速&quot;]:::codex
+  split --&gt; fe[&quot;界面开发&lt;br/&gt;Opus 5.5 · 中&quot;]:::claude
+  be --&gt; slim
+  fe --&gt; slim[&quot;减负：看哪些代码能删&lt;br/&gt;Opus 5.5 · 中&quot;]:::claude
+
+  slim --&gt; review[&quot;审核（单独窗口）&lt;br/&gt;Codex GPT-6.2 Sol · 高 · 快速 · 只读&quot;]:::codex
+  slim --&gt; uitest[&quot;界面测试员：像用户一样点每个界面&lt;br/&gt;GPT-6.1 Terra · 高 · 快速&lt;br/&gt;问题截图标注 → HTML 报告&quot;]:::codex
+  review -- &quot;不过（最多 2 轮）&quot; --&gt; split
+  uitest -- &quot;严重问题（最多 2 轮）&quot; --&gt; split
+  review --&gt; pr
+  uitest --&gt; pr[&quot;提 PR&quot;]:::script
+  review -. &quot;2 轮还不过&quot; .-&gt; stuck[&quot;停下问你&quot;]:::you
+
+  pr --&gt; ci[&quot;等 CI 检查&lt;br/&gt;脚本每 2 分钟看一次&quot;]:::script
+  ci -- 检查不过 --&gt; fix[&quot;开发修 CI&lt;br/&gt;Codex GPT-6.2 Sol&quot;]:::codex
+  fix --&gt; ci
+  ci -- 通过 --&gt; mergeGate{&quot;合并方式&quot;}
+  mergeGate -- 全自动 --&gt; auto[&quot;自动合并&quot;]:::script
+  mergeGate -- 半自动 --&gt; youMerge[&quot;你点合并&quot;]:::you
+  auto --&gt; done
+  youMerge --&gt; done[&quot;收尾：更新任务卡、发汇报&quot;]:::claude
+</pre></div><h2>二、快修（短流程）</h2><div class="card"><pre class="mermaid">flowchart LR
+  classDef you fill:#fde2e2,stroke:#d33,color:#000
+  classDef codex fill:#e3eefc,stroke:#3b78d8,color:#000
+  classDef script fill:#eeeeee,stroke:#888,color:#000
+  classDef claude fill:#f3e8dc,stroke:#b07a43,color:#000
+  q[&quot;你说「快修：改什么」&quot;]:::you --&gt; dev[&quot;开发&lt;br/&gt;Codex GPT-6.2 Sol · 高 · 快速&quot;]:::codex
+  dev --&gt; rev[&quot;审核&lt;br/&gt;Codex GPT-6.2 Sol · 只读&quot;]:::codex
+  rev -- 不过 --&gt; dev
+  rev --&gt; pr2[&quot;提 PR → 等检查 → 合并&quot;]:::script
+  pr2 --&gt; end2[&quot;发汇报&quot;]:::claude
+</pre></div></section>
+<script type="module">
+import mermaid from "https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs";
+const legend={en:"Red = waits for you · grey = script, no AI · blue = Codex · beige = Claude · green = Gemini (via Devin)",
+ zh:"红色 = 等你 · 灰色 = 脚本，不用 AI · 蓝色 = Codex · 米色 = Claude · 绿色 = Gemini（经 Devin）"};
+mermaid.initialize({startOnLoad:false,theme:"base",flowchart:{curve:"basis"}});
+const shown=new Set();
+async function show(l){
+  document.querySelectorAll(".lang").forEach(s=>s.classList.toggle("show",s.dataset.lang===l));
+  document.querySelectorAll(".toggle button").forEach(b=>b.classList.toggle("on",b.dataset.l===l));
+  document.getElementById("legend").textContent=legend[l];
+  if(!shown.has(l)){shown.add(l);await mermaid.run({nodes:document.querySelectorAll(`.lang[data-lang="${l}"] .mermaid`)});}
+}
+document.querySelectorAll(".toggle button").forEach(b=>b.onclick=()=>show(b.dataset.l));
+const q=new URLSearchParams(location.search).get("lang");
+show(q||(navigator.language.startsWith("zh")?"zh":"en"));
+</script></body></html>
