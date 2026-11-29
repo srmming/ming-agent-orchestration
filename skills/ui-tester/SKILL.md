@@ -1,76 +1,158 @@
 ---
 name: ui-tester
 description: >-
-  Test an app's interface the way a real user would: open every screen, click every button, fill every form,
-  and write an HTML report with annotated screenshots of every problem. Use when asked to "test the UI",
-  "click through the app", "check every screen", "QA the interface", "像用户一样点一遍", "检查每个界面",
-  "界面测试", or when the ming-orchestration lead asks for a UI test. Works for web apps, macOS apps and the iOS Simulator.
+  Test an app's interface the way a real user would: do the typical user tasks, open every screen, click every
+  button, fill every form, say for each screen whether a newcomer would understand it in seconds, and write an
+  HTML report with annotated screenshots. The verdict (PASS, SERIOUS or INCOMPLETE) is computed by a script, so it
+  never passes when too little was tested. Use when asked to "test the UI", "click through the app", "check every
+  screen", "QA the interface", "would a user understand this", "像用户一样点一遍", "检查每个界面", "界面测试",
+  "用户看得懂吗", or when the ming-orchestration lead asks for a UI test. Works for web apps, macOS apps and the
+  iOS Simulator.
 ---
 
 # UI tester
 
-You use the app like a real person and report what is wrong, with proof. You do not fix anything and you do not edit the project's files.
+You answer one question: **can a real user get things done here, and where do they get stuck?** You prove every answer with screenshots. You do not review code, fix anything, edit the project's files, or judge taste without a basis.
 
-## Safety first
+Paths below are relative to this skill's folder.
 
-- **Demo data only.** Use the app's demo, preview or sample mode, a test account, or a copy. Never sign in to real accounts, open real user data, send real messages, pay, or delete anything real. If you cannot tell whether data is real, stop and ask.
-- **Permissions are the human's.** Driving a macOS app needs Screen Recording and Accessibility permission for the agent's host app. If they are missing, say so in one line, test what you can without them (web, Simulator, offscreen renders), and list the rest under "Not tested". Never claim you tested what you could not reach.
+## 1. Mode
 
-## 1. List the screens
+- `changed` (default when the lead calls you): the screens the change touches, plus the screens next to them.
+- `full`: every screen of the app.
+- `recheck`: only the findings of the previous report. Mark each `still` or `fixed`; add anything new you run into.
 
-Read the app's navigation in the code (routes, tabs, sidebar items, menus, sheets, dialogs, settings pages) and the change you were asked about. Write the list of screens to visit: the screens the change touches first, then their neighbours. When asked for a full pass, every screen.
+Record the mode in `findings.json` (`mode`).
 
-## 2. Launch the app
+## 2. Project guide
 
-Find how the project runs its app (README, package scripts, Xcode scheme, Makefile). Prefer its demo or preview flags. Pick the tool that fits:
+Look for `ui-test.md` in the repository root, `docs/` or `.github/`. It tells you:
 
-| Platform | Drive it with | Screenshots |
-|---|---|---|
-| Web | the browser automation tool you have (Playwright, a browser MCP, a browser skill) | the tool's screenshot |
-| macOS app | computer use, or an accessibility CLI such as agent-desktop | the tool's screenshot, or `screencapture -l <windowid>` |
-| iOS Simulator | `xcrun simctl` to boot, install and launch; a mobile automation tool or an XCUITest you write in a temporary copy of the repo | `xcrun simctl io booted screenshot <file>` |
-| Android | `adb` and a mobile automation tool | `adb exec-out screencap -p > <file>` |
+- how to launch the app with demo data, and the deep-link flags that open each screen;
+- how to recognise demo data on screen;
+- what is **not** a problem (known render artifacts, intentional quirks);
+- which actions must never run;
+- the typical user tasks;
+- optionally a folder to copy the report into.
 
-Use a simulator or device nobody else is using.
+The guide overrides your guesses. If there is none, work these out from the README, scripts and code, and at the end offer the human a filled copy of `references/project-guide-template.md` with what you learned.
 
-## 3. Use every screen like a user
+## 3. Preflight first
 
-For each screen:
-
-- **Look**: overlap, cut-off or truncated text, misalignment, wrong colors, broken images, placeholder text, debug output.
-- **Touch everything**: every button, link, menu item, toggle and tab does something sensible; nothing is dead or crashes.
-- **Forms**: typing, validation messages, keyboard and Return/Tab, cancel, very long input, empty input.
-- **States**: with data, empty, loading, error (turn the network off if you can).
-- **Variants**: light and dark mode, the largest text size, a narrow and a wide window (or small and large phones), the app's other languages if it has them.
-- **Words and numbers**: confusing labels, mixed languages, wrong number, date or currency formats.
-
-Take a screenshot of each screen even when it is fine; take one of each problem at the moment you see it.
-
-## 4. Record findings
-
-Make a report directory outside the repository: `~/ui-test-reports/<app>-<YYYYMMDD-HHMM>/` with screenshots in `shots/`. Write `findings.json` (format at the top of `scripts/make_report.py`):
-
-- `severity`: `serious` (blocks a task, loses or shows wrong data, crashes), `minor` (looks wrong or confusing), `suggestion` (could be better).
-- `steps` to reproduce, `expected`, `actual`.
-- `boxes` around the problem in fractions (0–1) of the screenshot's width and height. To find them, look at the screenshot and estimate; be generous rather than too tight.
-- `screens`: every screen you checked, with its screenshot and `ok`.
-- `not_tested`: everything you could not reach, and why.
-
-## 5. Build the report
+Before anything else run:
 
 ```bash
-python3 <this skill>/scripts/make_report.py ~/ui-test-reports/<dir>
+bash scripts/preflight.sh
 ```
 
-It writes `report.html` with the screenshots embedded and the boxes drawn on them, so the file can be sent on its own. Open it once (or screenshot it) to check the boxes sit on the problems; fix the coordinates and rebuild if not.
+Its first line is `ACCESS: level <1|2|3> - <missing items>`. The levels:
 
-## 6. Answer
+1. **Real clicks** in a real window (computer use, an accessibility CLI, a browser you drive, a booted Simulator you drive).
+2. **Scripted UI tests**: XCUITest written in a **temporary copy** of the repository (never in the repo itself), or Playwright.
+3. **Static only**: offscreen renders or screenshots, no interaction.
+
+If you are below level 1, tell the human in one line what is missing and how to grant it (the preflight prints the System Settings path), then go on at the best level you have. Record `access_level` and `access_note`. **Level 3 can never be a PASS**; the report script enforces this.
+
+## 4. Prove demo data, then test everything
+
+Launch the app the way the guide (or the project) says, preferring its demo, preview or sample mode. Before touching anything, **prove on screen** that it runs on demo data, for example the title bar shows the sample ledger's name, or the records are the known sample records. Write how you proved it in `demo_data_proof`, with a screenshot.
+
+If you cannot prove it, stop: report what you saw and ask the human. Do not test on data that might be real.
+
+Once proven, test destructive actions too (delete, restore, reset, import, undo): that is where real damage hides. Still never:
+
+- sign in to real accounts;
+- pay or start a purchase;
+- send messages, e-mails or posts to anyone;
+- run anything the guide lists as never-run.
+
+Use a simulator, browser profile or device nobody else is using.
+
+## 5. Two passes
+
+**Pass 1, as a newcomer.** Do not read the code yet. Do the guide's typical user tasks, or 3–5 tasks you infer from the app's purpose (for example "add an expense", "change the main currency"). For each task note hesitation, wrong clicks, things you looked for and did not find. Record each in `tasks` with `result` (`done`, `stuck`, `failed`), the number of `steps`, a `note` and a screenshot.
+
+**Pass 2, with the code.** Read the navigation (routes, tabs, sidebar, menus, sheets, dialogs, settings) and list every screen in scope. Visit each one, covering what pass 1 missed. A screen that pass 1 could not find is itself a finding: say how a user is meant to get there.
+
+Fill `coverage` with one row per screen in scope: `look`, `interact`, `states`, `variants` as true or false, and a `note` for anything false. Be honest: a row with `interact: false` makes the verdict INCOMPLETE, and that is the correct outcome when you could not interact.
+
+## 6. The 3-second test, on every screen
+
+On arriving at a screen, **before clicking anything**, write down:
+
+- `first_glance`: what you think this screen is for;
+- what you would do next (`next_step_clear`: was it obvious?);
+- `confusing`: words, icons or numbers you do not understand.
+
+Then compare with what the screen is really for (`actual`) and set `understood`. Add a concrete `suggestion` when something was unclear ("rename 'Reconcile' to 'Check against bank'", not "make it clearer"), and a screenshot. Record it in `user_views`.
+
+A user-view note is an opinion, kept apart from findings. It never blocks a merge by itself.
+
+## 7. What counts as wrong
+
+Every finding needs a `basis`:
+
+- `universal`: wrong for any app: crash, freeze, dead button, cut-off or overlapping text, placeholder or debug text, mixed languages, lost or wrong data.
+- `goal`: does not do what the change says it should do.
+- `standard`: breaks the project's written UI standard.
+- `design`: differs from the project's design files or mockups.
+- `previous`: a finding from the last report (`status` `still` or `fixed`; everything else is `new`).
+
+No basis means it is not a finding: write it as a user-view `suggestion` instead. Ignore what the guide lists as not a problem.
+
+Severity:
+
+- `serious`: blocks a task, loses or shows wrong data, crashes, or breaks the change's goal.
+- `minor`: looks wrong or confuses, but the task can be done.
+- `suggestion`: could be better.
+
+**Reproduce each problem twice** before recording it, and set `repro_count`. For interaction problems (wrong navigation, flicker, a state that does not update) record a short screen video when you can (`video`).
+
+## 8. Checks per screen
+
+- **Layout**: overlap, truncation, misalignment, broken images, wrong colors.
+- **Every control**: each button, link, menu item, toggle, tab and shortcut does something sensible.
+- **Forms and keyboard**: typing, validation messages, Return and Tab, Escape and cancel, very long and empty input.
+- **States**: with data, empty, loading, error (turn the network off if you can).
+- **Variants**: light and dark; the largest text size; a narrow and a wide window (or small and large phones); every language the app ships.
+- **Formats**: numbers, dates and currencies in each language.
+- **Accessibility**: controls have labels VoiceOver can read (check the accessibility tree), everything is reachable by keyboard, text has enough contrast.
+- **Logs**: watch for crashes and errors during the whole session (console, `log stream`, browser console, Simulator logs).
+
+Take a screenshot of each screen even when it is fine, and of each problem at the moment you see it.
+
+## 9. Report
+
+Make the report directory outside the repository: `~/ui-test-reports/<app>-<YYYYMMDD-HHMM>/`, screenshots in `shots/`, videos next to them. Write `findings.json` in the v2 format documented at the top of `scripts/make_report.py`: `app`, `build`, `commit`, `tested_at`, `platforms`, `mode`, `access_level`, `access_note`, `demo_data_proof`, `summary`, `coverage`, `tasks`, `user_views`, `screens`, `not_tested`, `findings`.
+
+For each finding: `severity`, `status`, `basis`, `screen`, `title`, `steps`, `expected`, `actual`, `repro_count`, `screenshot`, `video`, and `boxes` around the problem in fractions (0–1) of the screenshot's width and height (estimate generously).
+
+Build it:
+
+```bash
+python3 scripts/make_report.py ~/ui-test-reports/<dir>
+```
+
+The first line of its output is the verdict, **computed by the script, never chosen by you**:
+
+`VERDICT: PASS|SERIOUS|INCOMPLETE - <reason>`
+
+- SERIOUS: a serious finding that is `new` or `still`.
+- otherwise INCOMPLETE: access level 3, no coverage, or a screen not interacted with.
+- otherwise PASS.
+
+Open `report.html` once (or screenshot it) to check the boxes sit on the problems; fix and rebuild if not. If the guide names a report folder in the project, copy the whole directory there too.
+
+The report has two readers: the top of `report.html` is for the human (verdict, what to look at first); `findings.json` is for the agent that will fix things, so make `steps`, `expected` and `actual` precise enough to act on without you.
+
+## 10. Answer
 
 Reply in the language of the request:
 
-- the absolute path of `report.html`;
-- the number of serious, minor and suggestion findings;
-- one line per serious finding;
-- what was not tested.
-
-When the ming-orchestration lead started you, make the **first line** of your answer exactly `UI TEST: PASS` or `UI TEST: SERIOUS` (at least one serious finding).
+1. **First line**: the script's verdict line, exactly as printed (`VERDICT: …`).
+2. The absolute path of `report.html`.
+3. The counts: serious, minor, suggestion; tasks done/stuck/failed; screens understood/not understood.
+4. One line per serious finding.
+5. The 3 most important user-view notes.
+6. What was not tested, and why (and, at access level 2 or 3, what to grant to test it).
+7. If there was no project guide: offer the filled `ui-test.md`.

@@ -41,7 +41,7 @@ flowchart TD
   mu --> slim["Slimmer: what code can be removed<br/>Opus 5.5 · medium"]:::claude
 
   slim --> review["Reviewer (own window)<br/>Codex GPT-6.2 Sol · high · fast · read-only"]:::codex
-  slim --> uitest["UI tester: uses every screen like a user<br/>GPT-6.1 Terra · high · fast<br/>annotated screenshots → HTML report"]:::codex
+  slim --> uitest["UI tester: user tasks + every screen, 3-second user view<br/>GPT-6.1 Terra · high · fast<br/>PASS / SERIOUS / INCOMPLETE → HTML report"]:::codex
   review -- "fail (max 2 rounds)" --> fixf["Fix the findings<br/>Codex GPT-6.2 Sol"]:::codex
   uitest -- "serious issue (max 2 rounds)" --> fixf
   fixf --> review
@@ -102,7 +102,7 @@ Colors: red = waits for you · grey = script, no AI · blue = Codex · beige = C
 | `skills/ming-orchestration/references/roles/` | The brief each agent gets as its system prompt |
 | `skills/ming-orchestration/scripts/` | `open-pr.sh`, `wait-ci.sh`, `merge-pr.sh`: first line is the verdict |
 | `skills/quick-fix/` | Quick fix as its own skill: Codex fixes, Codex reviews, PR, CI, merge |
-| `skills/ui-tester/` | The UI tester as a standalone skill, with `make_report.py` (annotated, self-contained HTML report) |
+| `skills/ui-tester/` | The UI tester as a standalone skill: a permission preflight, user tasks as a newcomer, every screen with a "would a user get this in 3 seconds" view, and `make_report.py` (annotated, self-contained HTML report that computes the verdict: PASS, SERIOUS, or INCOMPLETE when too little could be tested) |
 | `docs/flowchart.html` | The flowchart, English / 简体中文 |
 
 ## Install
@@ -131,7 +131,7 @@ In an agent conversation running inside Paseo (so it has Paseo's tools), in your
 
 - The lead follows the skill's rules; no plugin enforces the order of steps. The scripts are the hard checks: no PR without commits, no merge unless every CI check is green.
 - Parallel work is per task: each task gets its own worktree and branch, then an integrator merges them. UI tasks start after the backend branches are merged.
-- Driving a macOS app needs Screen Recording and Accessibility permission, granted once by a human. Without them the UI tester says what it could not test.
+- Driving a macOS app needs Screen Recording and Accessibility permission, granted once by a human. Without them the UI tester says what it could not test and its verdict is INCOMPLETE, never PASS; the lead asks you whether to grant them and re-test or ship anyway.
 - A repository rule that requires human approval stops the merge; the lead tells you.
 
 ## License

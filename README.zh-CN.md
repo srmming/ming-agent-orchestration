@@ -41,7 +41,7 @@ flowchart TD
   mu --> slim["减负：看哪些代码能删<br/>Opus 5.5 · 中"]:::claude
 
   slim --> review["审核（单独窗口）<br/>Codex GPT-6.2 Sol · 高 · 快速 · 只读"]:::codex
-  slim --> uitest["界面测试员：像用户一样点每个界面<br/>GPT-6.1 Terra · 高 · 快速<br/>问题截图标注 → HTML 报告"]:::codex
+  slim --> uitest["界面测试员：按用户任务点每个界面，3 秒看懂测试<br/>GPT-6.1 Terra · 高 · 快速<br/>通过 / 严重 / 没测全 → HTML 报告"]:::codex
   review -- "不过（最多 2 轮）" --> fixf["按问题修改<br/>Codex GPT-6.2 Sol"]:::codex
   uitest -- "严重问题（最多 2 轮）" --> fixf
   fixf --> review
@@ -102,7 +102,7 @@ flowchart LR
 | `skills/ming-orchestration/references/roles/` | 每个 agent 拿到的角色说明 |
 | `skills/ming-orchestration/scripts/` | `open-pr.sh`、`wait-ci.sh`、`merge-pr.sh`：第一行就是结论 |
 | `skills/quick-fix/` | 快修单独一个技能：Codex 改、Codex 审、提 PR、等 CI、合并 |
-| `skills/ui-tester/` | 界面测试员技能，附 `make_report.py`（生成带标注、可单独发送的 HTML 报告） |
+| `skills/ui-tester/` | 界面测试员技能：先查权限，再以新用户身份做常见任务，每个界面都写「用户 3 秒内看不看得懂」；附 `make_report.py`（生成带标注、可单独发送的 HTML 报告，并由脚本给出结论：PASS 通过、SERIOUS 有严重问题、INCOMPLETE 没测全） |
 | `docs/flowchart.html` | 流程图，中英切换 |
 
 ## 安装
@@ -131,7 +131,7 @@ cd ming-agent-orchestration
 
 - 步骤顺序靠负责人照技能执行，没有插件强制。硬检查交给脚本：没有提交不开 PR，CI 不全绿不合并。
 - 并行是按任务并行：每个任务一个 worktree 和分支，最后由合并 agent 合到一起。界面任务要等后端分支合完才开始。
-- 要真点 Mac 上的 app，得有人开一次「屏幕录制」和「辅助功能」权限。没开时，界面测试员会写明哪些没测到。
+- 要真点 Mac 上的 app，得有人开一次「屏幕录制」和「辅助功能」权限。没开时，界面测试员会写明哪些没测到，结论是 INCOMPLETE（没测全），绝不会是 PASS；负责人会问你是开权限重测，还是直接上线。
 - 仓库规则要求人工批准时，合并会被拒，负责人会告诉你。
 
 ## 许可
