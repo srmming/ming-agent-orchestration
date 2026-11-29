@@ -101,6 +101,7 @@ Colors: red = waits for you · grey = script, no AI · blue = Codex · beige = C
 | `skills/ming-orchestration/references/models.md` | Exact `create_agent` settings per role. Change a model here once |
 | `skills/ming-orchestration/references/roles/` | The brief each agent gets as its system prompt |
 | `skills/ming-orchestration/scripts/` | `open-pr.sh`, `wait-ci.sh`, `merge-pr.sh`: first line is the verdict |
+| `skills/quick-fix/` | Quick fix as its own skill: Codex fixes, Codex reviews, PR, CI, merge |
 | `skills/ui-tester/` | The UI tester as a standalone skill, with `make_report.py` (annotated, self-contained HTML report) |
 | `docs/flowchart.html` | The flowchart, English / 简体中文 |
 
@@ -111,10 +112,10 @@ Requirements: [Paseo](https://paseo.sh) with the `claude`, `codex` and `devin` p
 ```bash
 git clone https://github.com/srmming/ming-agent-orchestration
 cd ming-agent-orchestration
-./install.sh   # installs both skills into ~/.claude/skills and ~/.codex/skills
+./install.sh   # installs the three skills into ~/.claude/skills and ~/.codex/skills
 ```
 
-Nothing is copied into your projects.
+Skills are installed for your user, so every project on this machine can use them; nothing is copied into projects. On another machine, clone and run `./install.sh` there. To update, `git pull` and run `./install.sh` again.
 
 ## Use
 
@@ -122,7 +123,7 @@ In an agent conversation running inside Paseo (so it has Paseo's tools), in your
 
 - Say **"lead mode"** (or 负责人模式 / 用 ming 编排). Brainstorm freely: the lead records tasks and does not build.
 - Say **"start"** (or 开始做) to build. It picks the simple or complex feature flow and tells you which.
-- Say **"quick fix: …"** (or 快修：…) for a small change.
+- Say **"quick fix: …"** (or 快修：…), or type `/quick-fix`, for a small change. It works with or without lead mode.
 - It stops and asks you only for real decisions, when a fix loop fails twice, or when a merge is refused.
 - **UI tester on its own**: in any Claude Code or Codex session, ask "test every screen of this app like a user" (or 像用户一样点一遍). The report lands in `~/ui-test-reports/`.
 

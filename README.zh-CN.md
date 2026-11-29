@@ -101,6 +101,7 @@ flowchart LR
 | `skills/ming-orchestration/references/models.md` | 每个角色 `create_agent` 的准确参数，换模型只改这里 |
 | `skills/ming-orchestration/references/roles/` | 每个 agent 拿到的角色说明 |
 | `skills/ming-orchestration/scripts/` | `open-pr.sh`、`wait-ci.sh`、`merge-pr.sh`：第一行就是结论 |
+| `skills/quick-fix/` | 快修单独一个技能：Codex 改、Codex 审、提 PR、等 CI、合并 |
 | `skills/ui-tester/` | 界面测试员技能，附 `make_report.py`（生成带标注、可单独发送的 HTML 报告） |
 | `docs/flowchart.html` | 流程图，中英切换 |
 
@@ -111,10 +112,10 @@ flowchart LR
 ```bash
 git clone https://github.com/srmming/ming-agent-orchestration
 cd ming-agent-orchestration
-./install.sh   # 把两个技能装进 ~/.claude/skills 和 ~/.codex/skills
+./install.sh   # 把三个技能装进 ~/.claude/skills 和 ~/.codex/skills
 ```
 
-不会往你的项目里复制任何东西。
+技能装在你的用户目录下，这台电脑上所有项目都能直接用，不用往项目里复制任何东西。换一台电脑就在那台上 clone 再跑一次 `./install.sh`。要更新：`git pull` 后再跑一次 `./install.sh`。
 
 ## 怎么用
 
@@ -122,7 +123,7 @@ cd ming-agent-orchestration
 
 - 说**「负责人模式」**（或「用 ming 编排」）。随便构思，负责人只记任务，不动手。
 - 说**「开始做」**就开工。它自己判断走简单还是复杂流程，并告诉你。
-- 说**「快修：改什么」**走短流程。
+- 说**「快修：改什么」**或输入 `/quick-fix` 走短流程，不进负责人模式也能用。
 - 只有真要你决定的事、修了两轮还不过、合并被拒，它才停下来问你。
 - **单独叫界面测试员**：在任何 Claude Code 或 Codex 对话里说「像用户一样把这个 app 每个界面点一遍」。报告放在 `~/ui-test-reports/`。
 

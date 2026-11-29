@@ -24,7 +24,7 @@ Read `references/models.md` before the first dispatch, and the role brief in `re
 
 ## 2. Choose the flow
 
-- **Quick fix** (section 5): small and clear, one place.
+- **Quick fix** (section 5, the `quick-fix` skill): small and clear, one place.
 - **Feature**, simple: clear scope. You plan alone.
 - **Feature**, complex: unclear scope, design trade-offs, several modules, or the user asks for two plans. Two planners plan in parallel.
 
@@ -77,10 +77,7 @@ Never merge, push or force-push by other means.
 
 ## 5. Quick-fix flow
 
-1. `create_workspace { isolation: "worktree", branchName: "fix/<slug>", baseBranch: "origin/<base>" }`.
-2. **Developer** (Codex, `developer` brief) with the fix.
-3. **Reviewer** (Codex, separate agent) in the same workspace. `REVIEW: CHANGES` → send the findings to the developer; at most 2 rounds, then ask the user.
-4. Ship (section 4), clean up, report.
+Follow the `quick-fix` skill (installed next to this one). It is the same flow, also usable on its own.
 
 ## 6. Rules for you
 
